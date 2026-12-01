@@ -1,6 +1,6 @@
 {
   "name": "w-md2html",
-  "version": "1.1.61",
+  "version": "1.1.62",
   "main": "dist/w-md2html.umd.js",
   "dependencies": {
     "dompurify": "^3.5.0",
@@ -11,7 +11,7 @@
     "marked-footnote": "^1.4.0",
     "marked-highlight": "^2.2.4",
     "marked-katex-extension": "5.1.13",
-    "w-image-proc": "^1.0.69",
+    "w-image-proc": "^1.0.70",
     "wsemi": "^1.9.91"
   },
   "devDependencies": {
