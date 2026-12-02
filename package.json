@@ -1,13 +1,13 @@
 {
   "name": "w-md2html",
-  "version": "1.1.65",
+  "version": "1.1.66",
   "main": "dist/w-md2html.umd.js",
   "dependencies": {
     "dompurify": "^3.5.0",
     "highlight.js": "^11.12.0",
     "jsdom": "^31.0.1",
     "katex": "^0.18.2",
-    "marked": "^18.2.1",
+    "marked": "^18.3.0",
     "marked-footnote": "^1.4.0",
     "marked-highlight": "^2.2.4",
     "marked-katex-extension": "5.1.13",
