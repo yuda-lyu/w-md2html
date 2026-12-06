@@ -1,5 +1,5 @@
 /*!
- * w-md2html v1.1.69
+ * w-md2html v1.1.70
  * (c) 2018-2021 yuda-lyu(semisphere)
  * Released under the MIT License.
  */
