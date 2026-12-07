@@ -8,8 +8,25 @@ A tool for Markdown to Html.
 [![npm download](https://img.shields.io/npm/dm/w-md2html.svg)](https://npmjs.org/package/w-md2html) 
 [![jsdelivr download](https://img.shields.io/jsdelivr/npm/hm/w-md2html.svg)](https://www.jsdelivr.com/package/npm/w-md2html)
 
-## Documentation
-To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-md2html/global.html).
+## 定位
+把Markdown轉為html之工具,含公式、圖表編號與表格合併
+
+## 何時用 / 不適用
+- 適用:把 Markdown 檔轉成帶樣式之 html 檔(`WMd2html`,Node),含數學式(KaTeX)、程式碼上色與註腳(公式與上色之樣式表由 CDN 載入,開啟 html 時需連網)
+- 適用:報告類文件之圖表自動編號與交叉引用、表格樣式與合併儲存格(見〈Figure and Table Numbering〉〈Table Markup〉)
+- 適用:瀏覽器或 Node 端把 Markdown 字串轉為經清洗之 html 字串(`md2html`)
+- 不適用:產出 docx 請用 w-md2docx;已有 html 要轉 docx 請用 w-html2docx
+- 不適用:html 轉圖片請用 w-html2png
+
+## API 一覽
+<!-- wpt:api:start -->
+
+| 名稱 | 參數 | 說明 |
+| --- | --- | --- |
+| WMd2html | fpIn, fpOut, [opt], [opt.linkBlank], [opt.tableHorizontalAlignmentCenter], [opt.tableBorderColor], [opt.fontFamilies], [opt.fontSizeUnit], [opt.fontSizeScale], [opt.fontSizeDef], [opt.fontSizeH1], [opt.fontSizeH2], [opt.fontSizeH3], [opt.fontSizeH4], [opt.fontSizeH5], [opt.fontSizeH6], [opt.fontSizeP], [opt.fontSizeTab], [opt.fontSizeCode], [opt.textAlignH1], [opt.textAlignH2], [opt.textAlignH3], [opt.textAlignH4], [opt.textAlignH5], [opt.textAlignH6], [opt.imgWidthMax], [opt.htmlTemp], [opt.imgConvertToBase64], [opt.funProcFpOut] | Markdown檔轉Html檔 |
+| md2html | md, [opt], [opt.linkBlank], [opt.tableHorizontalAlignmentCenter], [opt.tableBorderColor], [opt.fontFamilies], [opt.fontSizeUnit], [opt.fontSizeScale], [opt.fontSizeDef], [opt.fontSizeH1], [opt.fontSizeH2], [opt.fontSizeH3], [opt.fontSizeH4], [opt.fontSizeH5], [opt.fontSizeH6], [opt.fontSizeP], [opt.fontSizeTab], [opt.fontSizeCode], [opt.textAlignH1], [opt.textAlignH2], [opt.textAlignH3], [opt.textAlignH4], [opt.textAlignH5], [opt.textAlignH6], [opt.imgWidthMax], [opt.funWalkTokens], [opt.mergeStyle] | Markdown轉Html |
+
+<!-- wpt:api:end -->
 
 ## Example
 To view some examples for more understanding, visit examples:
@@ -149,3 +166,44 @@ test()
         console.log('catch', err)
     })
 ```
+
+## 用法
+前置條件:Node 版本須符合相依 jsdom 之要求(見〈Upgrade Notes〉).
+
+把 Markdown 檔轉為 html 檔:
+
+```js
+import WMd2html from 'w-md2html'
+
+async function test() {
+
+    let r = await WMd2html('./report.md', './report.html', { imgWidthMax: '500px' })
+    console.log(r)
+    // => ok
+
+}
+test()
+    .catch((err) => {
+        console.log('catch', err)
+    })
+```
+
+把 Markdown 字串轉為 html 字串(`mergeStyle` 預設 `false`,不含套件樣式):
+
+```js
+import md2html from 'w-md2html/src/md2html.mjs'
+
+async function test() {
+
+    let r = await md2html('**bold** 與 $a^2$')
+    console.log(r.html)
+
+}
+test()
+    .catch((err) => {
+        console.log('catch', err)
+    })
+```
+
+## Documentation
+To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-md2html/global.html).
