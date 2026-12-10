@@ -1,10 +1,10 @@
 {
   "name": "w-md2html",
-  "version": "1.1.78",
+  "version": "1.1.79",
   "description": "把Markdown轉為html之工具,含公式、圖表編號與表格合併",
   "main": "dist/w-md2html.umd.js",
   "dependencies": {
-    "dompurify": "^3.5.0",
+    "dompurify": "^3.5.1",
     "highlight.js": "^11.12.0",
     "jsdom": "^31.0.1",
     "katex": "^0.18.2",
