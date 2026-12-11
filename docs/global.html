@@ -140,13 +140,14 @@
 <dl class="details">
     
     <dt class="tag-description">Description:</dt>
-    <dd class="tag-description"><ul class="dummy"><li><p>Markdown檔轉Html檔</p></li></ul></dd>
+    <dd class="tag-description"><ul class="dummy"><li><p>Markdown檔轉Html檔</p>
+<p>樣式類選項(opt.tableBorderColor至opt.imgWidthMax)之值寫入<style>或圖片之style屬性：給了而不合各鍵所列格式者改用預設(不reject)，undefined與null視為未給。下列之空白(fontFamilies除外)僅指tab、換行(LF、FF、CR)與半形空格；顏色、字型大小、對齊與最大寬度之字串可加!important</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WMd2html.mjs.html">WMd2html.mjs</a>, <a href="WMd2html.mjs.html#line99">line 99</a>
+        <a href="WMd2html.mjs.html">WMd2html.mjs</a>, <a href="WMd2html.mjs.html#line174">line 174</a>
     </li></ul></dd>
     
 
@@ -475,7 +476,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入表格邊框顏色 (CSS color)</p></td>
+            <td class="description last"><p>輸入表格邊框顏色 (CSS color)。格式：'#'加3、4、6或8位十六進位；rgb()、rgba()、hsl()、hsla()且括號內只含數字、逗號、小數點、%與空白；或只含英文字母之具名色字</p></td>
         </tr>
 
     
@@ -515,7 +516,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入內文字型優先順序列表</p></td>
+            <td class="description last"><p>輸入內文字型優先順序列表。格式：非空陣列，各項為只含Unicode字母數字、空白(tab與Unicode空白分隔字元，不含換行)、'-'、'_'、','與成對之單或雙引號之字串；任一項不合則整個列表改用預設</p></td>
         </tr>
 
     
@@ -555,7 +556,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入字型大小單位字串，可使用例如'pt'、'px'等，預設'pt'</p></td>
+            <td class="description last"><p>輸入字型大小單位字串，可使用例如'pt'、'px'等，預設'pt'。格式：CSS長度單位(px、pt、pc、in、cm、mm、q、em、rem、ex、ch、cap、ic、lh、vw與vh類、cq類)或%</p></td>
         </tr>
 
     
@@ -595,7 +596,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入字型大小縮放倍率數字，預設1</p></td>
+            <td class="description last"><p>輸入字型大小縮放倍率數字，預設1。格式：大於等於0之有限數字或數字字串</p></td>
         </tr>
 
     
@@ -636,7 +637,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入內文字型大小數字或字串，預設為12，自動轉字型為12*fontSizeScale+fontSizeUnit</p></td>
+            <td class="description last"><p>輸入內文字型大小字串，例如'14px'，預設為12*fontSizeScale+fontSizeUnit。格式：字串型之數字或數字加單位(單位限fontSizeUnit格式所列者)，或CSS字型大小關鍵字(如'small'、'x-large'、'smaller'、'inherit')；Number型別不採用(改用預設)</p></td>
         </tr>
 
     
@@ -677,7 +678,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入h1字型大小數字或字串，預設為20，自動轉字型為20*fontSizeScale+fontSizeUnit</p></td>
+            <td class="description last"><p>輸入h1字型大小字串，預設為20*fontSizeScale+fontSizeUnit，格式同fontSizeDef</p></td>
         </tr>
 
     
@@ -718,7 +719,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入h2字型大小數字或字串，預設為16，自動轉字型為16*fontSizeScale+fontSizeUnit</p></td>
+            <td class="description last"><p>輸入h2字型大小字串，預設為16*fontSizeScale+fontSizeUnit，格式同fontSizeDef</p></td>
         </tr>
 
     
@@ -759,7 +760,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入h3字型大小數字或字串，預設為14，自動轉字型為14*fontSizeScale+fontSizeUnit</p></td>
+            <td class="description last"><p>輸入h3字型大小字串，預設為14*fontSizeScale+fontSizeUnit，格式同fontSizeDef</p></td>
         </tr>
 
     
@@ -800,7 +801,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入h4字型大小數字或字串，預設為12，自動轉字型為12*fontSizeScale+fontSizeUnit</p></td>
+            <td class="description last"><p>輸入h4字型大小字串，預設為12*fontSizeScale+fontSizeUnit，格式同fontSizeDef</p></td>
         </tr>
 
     
@@ -841,7 +842,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入h5字型大小數字或字串，預設為12，自動轉字型為12*fontSizeScale+fontSizeUnit</p></td>
+            <td class="description last"><p>輸入h5字型大小字串，預設為12*fontSizeScale+fontSizeUnit，格式同fontSizeDef</p></td>
         </tr>
 
     
@@ -882,7 +883,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入h6字型大小數字或字串，預設為12，自動轉字型為12*fontSizeScale+fontSizeUnit</p></td>
+            <td class="description last"><p>輸入h6字型大小字串，預設為12*fontSizeScale+fontSizeUnit，格式同fontSizeDef</p></td>
         </tr>
 
     
@@ -923,7 +924,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入p字型大小數字或字串，預設為12，自動轉字型為12*fontSizeScale+fontSizeUnit</p></td>
+            <td class="description last"><p>輸入p字型大小字串，預設為12*fontSizeScale+fontSizeUnit，格式同fontSizeDef</p></td>
         </tr>
 
     
@@ -964,7 +965,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入表格文字字型大小數字或字串，預設為11，自動轉字型為11*fontSizeScale+fontSizeUnit</p></td>
+            <td class="description last"><p>輸入表格文字字型大小字串，預設為11*fontSizeScale+fontSizeUnit，格式同fontSizeDef</p></td>
         </tr>
 
     
@@ -1005,7 +1006,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入程式碼區塊字型大小數字或字串，預設為10，自動轉字型為10*fontSizeScale+fontSizeUnit</p></td>
+            <td class="description last"><p>輸入程式碼區塊字型大小字串，預設為10*fontSizeScale+fontSizeUnit，格式同fontSizeDef</p></td>
         </tr>
 
     
@@ -1045,7 +1046,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入h1對齊方式，可使用'left'、'center'、'right'，預設'left'</p></td>
+            <td class="description last"><p>輸入h1對齊方式，例如'left'、'center'、'right'，預設'left'。格式：left、right、center、justify、justify-all、start、end、match-parent、inherit、initial、unset、revert、revert-layer</p></td>
         </tr>
 
     
@@ -1085,7 +1086,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入h2對齊方式，可使用'left'、'center'、'right'，預設'left'</p></td>
+            <td class="description last"><p>輸入h2對齊方式，預設'left'，格式同textAlignH1</p></td>
         </tr>
 
     
@@ -1125,7 +1126,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入h3對齊方式，可使用'left'、'center'、'right'，預設'left'</p></td>
+            <td class="description last"><p>輸入h3對齊方式，預設'left'，格式同textAlignH1</p></td>
         </tr>
 
     
@@ -1165,7 +1166,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入h4對齊方式，可使用'left'、'center'、'right'，預設'left'</p></td>
+            <td class="description last"><p>輸入h4對齊方式，預設'left'，格式同textAlignH1</p></td>
         </tr>
 
     
@@ -1205,7 +1206,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入h5對齊方式，可使用'left'、'center'、'right'，預設'left'</p></td>
+            <td class="description last"><p>輸入h5對齊方式，預設'left'，格式同textAlignH1</p></td>
         </tr>
 
     
@@ -1245,7 +1246,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入h6對齊方式，可使用'left'、'center'、'right'，預設'left'</p></td>
+            <td class="description last"><p>輸入h6對齊方式，預設'left'，格式同textAlignH1</p></td>
         </tr>
 
     
@@ -1288,7 +1289,87 @@
                 </td>
             
 
-            <td class="description last"><p>輸入圖片樣式給予最大寬度，可輸入數字500單位為px，或是字串例如'100%'，預設null</p></td>
+            <td class="description last"><p>輸入圖片樣式給予最大寬度，可輸入數字500單位為px，或是字串例如'100%'，預設null。格式：大於等於0之數字或數字字串(單位px)；數字加單位之字串(單位限fontSizeUnit格式所列者)；或none、max-content、min-content、fit-content、stretch、inherit、initial、unset、revert、revert-layer</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>debug</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Boolean</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>false</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入是否輸出警告布林值，須恰為true才生效，預設false。上列樣式類選項給了而不合格式時警告其鍵名與預設值(不含傳入之值)，同一行程相同之警告只輸出一次</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>funLog</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">function</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>null</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入警告輸出函數，格式為(msg, { fn, reason, key })=&gt;{}，僅debug為true時使用，未給則用console.warn，預設null</p></td>
         </tr>
 
     
@@ -1369,6 +1450,46 @@
             
 
             <td class="description last"><p>輸入本機圖片是否自動轉Base64內嵌布林值，預設true。md語法圖與原始<img>標籤之src皆以md所在資料夾解析路徑(絕對路徑則照用)，原始<img>之src值可為雙引號、單引號或無引號，同一行(同一段文字)可有任意多個，只處理<img>標籤之src屬性(data-src與其他標籤之src不處理)，程式碼區塊與行內程式碼內之文字不視為圖片引用；具通訊協定(如https:、data:)之網址不處理。true時輸出為自足html，各圖重新編碼為PNG內嵌，圖片總量過大(base64合計超過上限)則reject。false時不讀取、不轉碼，圖片src改寫為本機絕對路徑(Windows為反斜線形式，Word可解析；正斜線與百分比編碼不可)，輸出html不可攜，僅供同機之後續處理(如轉Word)。兩種模式下，圖片檔不存在皆reject，訊息列出全部缺圖路徑</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>imgFdLimit</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>null</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入限定輸出中可載入資源之來源之資料夾字串，用於處理不受信任之md(例如服務端轉換請求之md時傳入其作業夾)，未給(undefined、null)不限。給了須為trim後非空之字串，否則reject 'invalid opt.imgFdLimit: must be a non-empty string'(不改用預設)，經path.resolve後為限定資料夾(相對路徑依工作目錄)；另非一般物件之opt(陣列、類別實例、原始值、函數)不論是否帶本鍵皆reject 'invalid opt: must be a readable object'。給了有效值時，md轉出內容(不含htmlTemp)之各參照須合於下列規則，否則reject：(1)<img>之src(md語法圖與原始<img>)須為解析後位於限定資料夾內之本機檔(依實體位置判定，跟進junction與符號連結；限定資料夾本身不算)或data: URL；空值與只有錨點(#…)者無外部存取，維持原樣。其餘一律不允許：絕對路徑或..跳出限定資料夾、其他磁碟、\起首之路徑(UNC、裝置命名空間與\?\寫法，即使指向限定資料夾內亦同；以字串判定，不存取該路徑)、通訊協定(http:、https:、file:等)、協定相對(//)，以及輸出中未經本套件登記之相對路徑(如寫成<image>標籤者)。(2)其他可載入資源之參照只收data: URL、只有錨點(#…)與空值(不收任何路徑或網址)：srcset(各候選逐一判定)、poster、非<img>之src(video、audio、source、track、input、mglyph等)、background、href與xlink:href(svg之image、feImage、pattern、textPath等；超連結a、area與MathML元素除外)、style屬性與<style>內容與SVG呈現屬性(fill、stroke、filter、clip-path、mask、marker-start/mid/end、color-profile)及動畫之values、by內之url()；該等CSS值中之image-set()、image()、cross-fade()、src()、@import與progid:一律不收(CSS跳脫先還原後判定)。須使用者動作者(超連結、form action)與不載入者(cite、usemap)不在內；本套件自身之兩個樣式表<link>(highlight.js與KaTeX之CDN)不受限，開啟html之程式可能連網取得。判定於缺圖檢查與讀取任何圖檔之前，reject訊息固定且只含處數(如 '2 resource reference(s) are not allowed by opt.imgFdLimit')，不含路徑或網址。兩種imgConvertToBase64模式皆適用</p></td>
         </tr>
 
     
@@ -1480,13 +1601,14 @@
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>Markdown轉Html</p>
 <p>輸出之html經DOMPurify清洗，並移除內容中之style元素(置入頁面後會作用於整頁)；mergeStyle為true時套件自身之樣式於清洗之後加入，不受影響</p>
-<p>表格標記：於表格前以空div(data-for=&quot;tab&quot;)之屬性指定表格樣式與合併，data-style-th/data-style-td/data-style-th-{n}/data-style-td-{n}/data-style-code為樣式，data-merge-h/data-merge-v/data-merge-keep為合併儲存格(欄索引0起算)，詳見README之Table Markup</p></li></ul></dd>
+<p>表格標記：於表格前以空div(data-for=&quot;tab&quot;)之屬性指定表格樣式與合併，data-style-th/data-style-td/data-style-th-{n}/data-style-td-{n}/data-style-code為樣式，data-merge-h/data-merge-v/data-merge-keep為合併儲存格(欄索引0起算)，詳見README之Table Markup</p>
+<p>樣式類選項(opt.tableBorderColor至opt.imgWidthMax)之值寫入styleDef或圖片之style屬性：給了而不合各鍵所列格式者改用預設(不reject)，undefined與null視為未給。下列之空白(fontFamilies除外)僅指tab、換行(LF、FF、CR)與半形空格；顏色、字型大小、對齊與最大寬度之字串可加!important</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="md2html.mjs.html">md2html.mjs</a>, <a href="md2html.mjs.html#line276">line 276</a>
+        <a href="md2html.mjs.html">md2html.mjs</a>, <a href="md2html.mjs.html#line302">line 302</a>
     </li></ul></dd>
     
 
@@ -1779,7 +1901,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入表格邊框顏色 (CSS color)</p></td>
+            <td class="description last"><p>輸入表格邊框顏色 (CSS color)。格式：'#'加3、4、6或8位十六進位；rgb()、rgba()、hsl()、hsla()且括號內只含數字、逗號、小數點、%與空白；或只含英文字母之具名色字</p></td>
         </tr>
 
     
@@ -1819,7 +1941,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入內文字型優先順序列表</p></td>
+            <td class="description last"><p>輸入內文字型優先順序列表。格式：非空陣列，各項為只含Unicode字母數字、空白(tab與Unicode空白分隔字元，不含換行)、'-'、'_'、','與成對之單或雙引號之字串；任一項不合則整個列表改用預設</p></td>
         </tr>
 
     
@@ -1859,7 +1981,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入字型大小單位字串，可使用例如'pt'、'px'等，預設'pt'</p></td>
+            <td class="description last"><p>輸入字型大小單位字串，可使用例如'pt'、'px'等，預設'pt'。格式：CSS長度單位(px、pt、pc、in、cm、mm、q、em、rem、ex、ch、cap、ic、lh、vw與vh類、cq類)或%</p></td>
         </tr>
 
     
@@ -1899,7 +2021,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入字型大小縮放倍率數字，預設1</p></td>
+            <td class="description last"><p>輸入字型大小縮放倍率數字，預設1。格式：大於等於0之有限數字或數字字串</p></td>
         </tr>
 
     
@@ -1940,7 +2062,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入內文字型大小數字或字串，預設為12，自動轉字型為12*fontSizeScale+fontSizeUnit</p></td>
+            <td class="description last"><p>輸入內文字型大小字串，例如'14px'，預設為12*fontSizeScale+fontSizeUnit。格式：字串型之數字或數字加單位(單位限fontSizeUnit格式所列者)，或CSS字型大小關鍵字(如'small'、'x-large'、'smaller'、'inherit')；Number型別不採用(改用預設)</p></td>
         </tr>
 
     
@@ -1981,7 +2103,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入h1字型大小數字或字串，預設為20，自動轉字型為20*fontSizeScale+fontSizeUnit</p></td>
+            <td class="description last"><p>輸入h1字型大小字串，預設為20*fontSizeScale+fontSizeUnit，格式同fontSizeDef</p></td>
         </tr>
 
     
@@ -2022,7 +2144,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入h2字型大小數字或字串，預設為16，自動轉字型為16*fontSizeScale+fontSizeUnit</p></td>
+            <td class="description last"><p>輸入h2字型大小字串，預設為16*fontSizeScale+fontSizeUnit，格式同fontSizeDef</p></td>
         </tr>
 
     
@@ -2063,7 +2185,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入h3字型大小數字或字串，預設為14，自動轉字型為14*fontSizeScale+fontSizeUnit</p></td>
+            <td class="description last"><p>輸入h3字型大小字串，預設為14*fontSizeScale+fontSizeUnit，格式同fontSizeDef</p></td>
         </tr>
 
     
@@ -2104,7 +2226,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入h4字型大小數字或字串，預設為12，自動轉字型為12*fontSizeScale+fontSizeUnit</p></td>
+            <td class="description last"><p>輸入h4字型大小字串，預設為12*fontSizeScale+fontSizeUnit，格式同fontSizeDef</p></td>
         </tr>
 
     
@@ -2145,7 +2267,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入h5字型大小數字或字串，預設為12，自動轉字型為12*fontSizeScale+fontSizeUnit</p></td>
+            <td class="description last"><p>輸入h5字型大小字串，預設為12*fontSizeScale+fontSizeUnit，格式同fontSizeDef</p></td>
         </tr>
 
     
@@ -2186,7 +2308,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入h6字型大小數字或字串，預設為12，自動轉字型為12*fontSizeScale+fontSizeUnit</p></td>
+            <td class="description last"><p>輸入h6字型大小字串，預設為12*fontSizeScale+fontSizeUnit，格式同fontSizeDef</p></td>
         </tr>
 
     
@@ -2227,7 +2349,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入p字型大小數字或字串，預設為12，自動轉字型為12*fontSizeScale+fontSizeUnit</p></td>
+            <td class="description last"><p>輸入p字型大小字串，預設為12*fontSizeScale+fontSizeUnit，格式同fontSizeDef</p></td>
         </tr>
 
     
@@ -2268,7 +2390,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入表格文字字型大小數字或字串，預設為11，自動轉字型為11*fontSizeScale+fontSizeUnit</p></td>
+            <td class="description last"><p>輸入表格文字字型大小字串，預設為11*fontSizeScale+fontSizeUnit，格式同fontSizeDef</p></td>
         </tr>
 
     
@@ -2309,7 +2431,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入程式碼區塊字型大小數字或字串，預設為10，自動轉字型為10*fontSizeScale+fontSizeUnit</p></td>
+            <td class="description last"><p>輸入程式碼區塊字型大小字串，預設為10*fontSizeScale+fontSizeUnit，格式同fontSizeDef</p></td>
         </tr>
 
     
@@ -2349,7 +2471,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入h1對齊方式，可使用'left'、'center'、'right'，預設'left'</p></td>
+            <td class="description last"><p>輸入h1對齊方式，例如'left'、'center'、'right'，預設'left'。格式：left、right、center、justify、justify-all、start、end、match-parent、inherit、initial、unset、revert、revert-layer</p></td>
         </tr>
 
     
@@ -2389,7 +2511,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入h2對齊方式，可使用'left'、'center'、'right'，預設'left'</p></td>
+            <td class="description last"><p>輸入h2對齊方式，預設'left'，格式同textAlignH1</p></td>
         </tr>
 
     
@@ -2429,7 +2551,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入h3對齊方式，可使用'left'、'center'、'right'，預設'left'</p></td>
+            <td class="description last"><p>輸入h3對齊方式，預設'left'，格式同textAlignH1</p></td>
         </tr>
 
     
@@ -2469,7 +2591,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入h4對齊方式，可使用'left'、'center'、'right'，預設'left'</p></td>
+            <td class="description last"><p>輸入h4對齊方式，預設'left'，格式同textAlignH1</p></td>
         </tr>
 
     
@@ -2509,7 +2631,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入h5對齊方式，可使用'left'、'center'、'right'，預設'left'</p></td>
+            <td class="description last"><p>輸入h5對齊方式，預設'left'，格式同textAlignH1</p></td>
         </tr>
 
     
@@ -2549,7 +2671,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入h6對齊方式，可使用'left'、'center'、'right'，預設'left'</p></td>
+            <td class="description last"><p>輸入h6對齊方式，預設'left'，格式同textAlignH1</p></td>
         </tr>
 
     
@@ -2592,7 +2714,87 @@
                 </td>
             
 
-            <td class="description last"><p>輸入圖片樣式給予最大寬度，可輸入數字500單位為px，或是字串例如'100%'，預設null</p></td>
+            <td class="description last"><p>輸入圖片樣式給予最大寬度，可輸入數字500單位為px，或是字串例如'100%'，預設null。格式：大於等於0之數字或數字字串(單位px)；數字加單位之字串(單位限fontSizeUnit格式所列者)；或none、max-content、min-content、fit-content、stretch、inherit、initial、unset、revert、revert-layer</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>debug</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Boolean</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>false</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入是否輸出警告布林值，須恰為true才生效，預設false。上列樣式類選項給了而不合格式時警告其鍵名與預設值(不含傳入之值)，同一行程相同之警告只輸出一次</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>funLog</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">function</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>null</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入警告輸出函數，格式為(msg, { fn, reason, key })=&gt;{}，僅debug為true時使用，未給則用console.warn，預設null</p></td>
         </tr>
 
     
@@ -2747,7 +2949,7 @@
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Thu Dec 10 2026 10:26:24 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Fri Dec 11 2026 20:25:54 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

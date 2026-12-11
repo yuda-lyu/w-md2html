@@ -1,4 +1,5 @@
 import assert from 'assert'
+import { JSDOM } from 'jsdom'
 import md2html from '../src/md2html.mjs'
 
 
@@ -729,6 +730,54 @@ describe('md2html 表格標記: 合併儲存格', function() {
         let out = await conv(md, { tableHorizontalAlignmentCenter: true })
         assert.strict.equal(out.includes('<td rowspan="2">A</td>'), true)
         assert.strict.equal(/text-align:\s*center/.test(out), true)
+    })
+
+})
+
+
+//規格: md圖語法之alt, title與網址只作為屬性值, 其中之引號不得提前結束屬性而讓其後之文字成為標籤或屬性; 原本即合格之字元參照照舊解碼
+describe('md2html 圖片之屬性值逸出', function() {
+
+    let U = 'https://probe.invalid/x.png'
+
+    //回傳輸出中之圖(各屬性之解碼後值)與非預期之元素數
+    let imgs = async (md, opt) => {
+        let { window } = new JSDOM(await conv(md, opt))
+        let r = [...window.document.querySelectorAll('img')].map((el) => Object.fromEntries([...el.attributes].map((a) => [a.name, a.value])))
+        window.close()
+        return r
+    }
+
+    it('title內之">後文字留在title, 不成為元素', async function() {
+        let title = `"><img src="${U}">`
+        assert.strict.deepEqual(await imgs(`![a](in.png '${title}')`), [{ src: 'in.png', alt: 'a', title, style: '' }])
+    })
+
+    it('title內之事件屬性寫法留在title', async function() {
+        let title = '" onerror="alert(1)'
+        assert.strict.deepEqual(await imgs(`![a](in.png '${title}')`), [{ src: 'in.png', alt: 'a', title, style: '' }])
+    })
+
+    it('alt內之">後文字留在alt, 不成為元素', async function() {
+        let alt = `x"><img src="${U}">`
+        assert.strict.deepEqual(await imgs(`![${alt}](in.png)`), [{ src: 'in.png', alt, style: '' }])
+    })
+
+    it('網址內之">後文字留在src, 不成為元素', async function() {
+        for (let md of [`![a](#"><img/src=${U}>)`, `![a](<#"\\>\\<img/src=${U}\\>>)`]) {
+            assert.strict.deepEqual(await imgs(md), [{ src: `#"><img/src=${U}>`, alt: 'a', style: '' }])
+        }
+    })
+
+    //規格: imgWidthMax不合尺寸格式者取預設(不給max-width), 故其中之引號到不了style屬性
+    it('imgWidthMax內之引號不提前結束style(不合格式取預設)', async function() {
+        let imgWidthMax = `1px"><img src="${U}">`
+        assert.strict.deepEqual(await imgs('![a](in.png)', { imgWidthMax }), [{ src: 'in.png', alt: 'a', style: '' }])
+    })
+
+    it('含引號之title完整保留, 字元參照照舊解碼(不雙重逸出)', async function() {
+        assert.strict.deepEqual(await imgs(`![a](in.png 'say "hi"')`), [{ src: 'in.png', alt: 'a', title: 'say "hi"', style: '' }])
+        assert.strict.deepEqual(await imgs('![&amp;a](in.png "t &quot;q&quot; &amp; r")'), [{ src: 'in.png', alt: '&a', title: 't "q" & r', style: '' }])
     })
 
 })

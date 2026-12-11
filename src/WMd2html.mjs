@@ -19,6 +19,8 @@ import pmSeries from 'wsemi/src/pmSeries.mjs'
 import getFileTrueName from 'wsemi/src/getFileTrueName.mjs'
 import getPathParent from 'wsemi/src/getPathParent.mjs'
 import fsIsFile from 'wsemi/src/fsIsFile.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
+import isPathInside from 'wsemi/src/isPathInside.mjs'
 import wi from 'w-image-proc/src/WImageProc.mjs'
 import md2html from './md2html.mjs'
 
@@ -31,37 +33,110 @@ import md2html from './md2html.mjs'
 const IMG_BASE64_MAX_CHARS = 2 ** 27
 
 
+//imgFdLimit之參照清單: 輸出DOM中可載入資源之屬性, 依清洗器(DOMPurify)預設允許屬性逐一歸類; 值須為data:、只有錨點(#…)或空值, <img>之src另依本機圖規則
+//  src: video, audio, source, track, input, mglyph等載入該位址
+//  srcset: img與source之候選圖, 逐一判定
+//  poster: video之封面圖
+//  background: body, table, td等之背景圖
+//  href, xlink:href: SVG之image, feImage, pattern, textPath等引用該位址; 超連結(a, area, MathML之元素)須使用者動作故不在內; <link>另准本套件自身之樣式表
+//  未列而允許之屬性不載入資源: action與cite(須使用者動作或不載入), usemap(頁內錨點), xmlns(命名空間), id等參照
+const IMG_FD_REF_ATTRS = ['src', 'srcset', 'poster', 'background', 'href', 'xlink:href']
+
+//  其值經CSS解析者(style屬性, SVG呈現屬性與動畫之values, by; 另<style>元素之內容), 以url()等函數載入資源
+const IMG_FD_CSS_ATTRS = ['style', 'fill', 'stroke', 'filter', 'clip-path', 'mask', 'marker-start', 'marker-mid', 'marker-end', 'color-profile', 'values', 'by']
+
+const NS_MATHML = 'http://www.w3.org/1998/Math/MathML'
+
+
+//不存取任何外部資源之位址: 空值, 錨點與data:
+let isNoAccessSrc = (src) => src === '' || /^(?:#|data:)/i.test(src)
+
+
+//CSS值是否不存取外部資源: 先還原CSS跳脫(使\75rl(…)現形), url()之內容只准data:、錨點與空值;
+//  其他可載入資源之寫法(image-set(), image(), cross-fade(), src(), @import, IE之progid:濾鏡)不論其內容一律不准; 不剔除註解(避免字串內之註解記號遮蔽其後內容)
+//  跳脫出之引號與)不是語法字元(url()不因而結束), 還原為U+FFFD; url()之值前後只認CSS之空白(tab, LF, FF, CR, 半形空格),
+//  其他空白(如不換行空白)屬位址之一部分; 空值僅限無引號或成對之空字串
+let isNoAccessCss = (v) => {
+    let t = v.replace(/\\(?:([0-9a-f]{1,6})(?:\r\n|[\t\n\f\r ])?|([\s\S]))/gi, (m, hex, ch) => {
+        let c = ch
+        if (hex !== undefined) {
+            let cp = parseInt(hex, 16)
+            c = cp > 0x10FFFF ? '\u{FFFD}' : String.fromCodePoint(cp)
+        }
+        return /["')]/.test(c) ? '\u{FFFD}' : c
+    }).toLowerCase()
+    return !/image-set\(|image\(|cross-fade\(|src\(|@import|progid:|url\((?![\t\n\f\r ]*(?:["']?[\t\n\f\r ]*(?:data:|#)|(?:"[\t\n\f\r ]*"|'[\t\n\f\r ]*')?[\t\n\f\r ]*\)))/.test(t)
+}
+
+
+//取出srcset之各候選位址(依HTML之解析規則: 位址為不含空白之一段, 尾端逗號分隔候選; 否則略過描述子至括號外之逗號, 括號不巢狀)
+let getSrcsetUrls = (v) => {
+    let urls = []
+    let re = /[\t\n\f\r ,]*([^\t\n\f\r ]+)/y
+    let m
+    while ((m = re.exec(v)) !== null) {
+        let url = m[1]
+        if (url.endsWith(',')) {
+            url = url.replace(/,+$/, '')
+        }
+        else {
+            let inParens = false
+            let i = re.lastIndex
+            for (; i < v.length; i++) {
+                if (v[i] === '(') {
+                    inParens = true
+                }
+                else if (v[i] === ')') {
+                    inParens = false
+                }
+                else if (v[i] === ',' && !inParens) {
+                    break
+                }
+            }
+            re.lastIndex = i
+        }
+        urls.push(url)
+    }
+    return urls
+}
+
+
 /**
  * Markdown檔轉Html檔
+ *
+ * 樣式類選項(opt.tableBorderColor至opt.imgWidthMax)之值寫入<style>或圖片之style屬性：給了而不合各鍵所列格式者改用預設(不reject)，undefined與null視為未給。下列之空白(fontFamilies除外)僅指tab、換行(LF、FF、CR)與半形空格；顏色、字型大小、對齊與最大寬度之字串可加!important
  *
  * @param {String} fpIn 輸入來源Markdown檔位置字串
  * @param {String} fpOut 輸入轉出Html檔位置字串
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {Boolean} [opt.linkBlank=true] 輸入連結是否為另開新頁布林值，預設true
  * @param {Boolean} [opt.tableHorizontalAlignmentCenter=true] 輸入表格是否水平置中布林值，預設true
- * @param {String} [opt.tableBorderColor='#666'] 輸入表格邊框顏色 (CSS color)
- * @param {string[]} [opt.fontFamilies=['Microsoft JhengHei','Avenir','Helvetica','Arial','sans-serif']] 輸入內文字型優先順序列表
- * @param {String} [opt.fontSizeUnit='pt'] 輸入字型大小單位字串，可使用例如'pt'、'px'等，預設'pt'
- * @param {Number} [opt.fontSizeScale=1] 輸入字型大小縮放倍率數字，預設1
- * @param {Number|String} [opt.fontSizeDef] 輸入內文字型大小數字或字串，預設為12，自動轉字型為12*fontSizeScale+fontSizeUnit
- * @param {Number|String} [opt.fontSizeH1] 輸入h1字型大小數字或字串，預設為20，自動轉字型為20*fontSizeScale+fontSizeUnit
- * @param {Number|String} [opt.fontSizeH2] 輸入h2字型大小數字或字串，預設為16，自動轉字型為16*fontSizeScale+fontSizeUnit
- * @param {Number|String} [opt.fontSizeH3] 輸入h3字型大小數字或字串，預設為14，自動轉字型為14*fontSizeScale+fontSizeUnit
- * @param {Number|String} [opt.fontSizeH4] 輸入h4字型大小數字或字串，預設為12，自動轉字型為12*fontSizeScale+fontSizeUnit
- * @param {Number|String} [opt.fontSizeH5] 輸入h5字型大小數字或字串，預設為12，自動轉字型為12*fontSizeScale+fontSizeUnit
- * @param {Number|String} [opt.fontSizeH6] 輸入h6字型大小數字或字串，預設為12，自動轉字型為12*fontSizeScale+fontSizeUnit
- * @param {Number|String} [opt.fontSizeP] 輸入p字型大小數字或字串，預設為12，自動轉字型為12*fontSizeScale+fontSizeUnit
- * @param {Number|String} [opt.fontSizeTab] 輸入表格文字字型大小數字或字串，預設為11，自動轉字型為11*fontSizeScale+fontSizeUnit
- * @param {Number|String} [opt.fontSizeCode] 輸入程式碼區塊字型大小數字或字串，預設為10，自動轉字型為10*fontSizeScale+fontSizeUnit
- * @param {String} [opt.textAlignH1='left'] 輸入h1對齊方式，可使用'left'、'center'、'right'，預設'left'
- * @param {String} [opt.textAlignH2='left'] 輸入h2對齊方式，可使用'left'、'center'、'right'，預設'left'
- * @param {String} [opt.textAlignH3='left'] 輸入h3對齊方式，可使用'left'、'center'、'right'，預設'left'
- * @param {String} [opt.textAlignH4='left'] 輸入h4對齊方式，可使用'left'、'center'、'right'，預設'left'
- * @param {String} [opt.textAlignH5='left'] 輸入h5對齊方式，可使用'left'、'center'、'right'，預設'left'
- * @param {String} [opt.textAlignH6='left'] 輸入h6對齊方式，可使用'left'、'center'、'right'，預設'left'
- * @param {Number|String} [opt.imgWidthMax=null] 輸入圖片樣式給予最大寬度，可輸入數字500單位為px，或是字串例如'100%'，預設null
+ * @param {String} [opt.tableBorderColor='#666'] 輸入表格邊框顏色 (CSS color)。格式：'#'加3、4、6或8位十六進位；rgb()、rgba()、hsl()、hsla()且括號內只含數字、逗號、小數點、%與空白；或只含英文字母之具名色字
+ * @param {string[]} [opt.fontFamilies=['Microsoft JhengHei','Avenir','Helvetica','Arial','sans-serif']] 輸入內文字型優先順序列表。格式：非空陣列，各項為只含Unicode字母數字、空白(tab與Unicode空白分隔字元，不含換行)、'-'、'_'、','與成對之單或雙引號之字串；任一項不合則整個列表改用預設
+ * @param {String} [opt.fontSizeUnit='pt'] 輸入字型大小單位字串，可使用例如'pt'、'px'等，預設'pt'。格式：CSS長度單位(px、pt、pc、in、cm、mm、q、em、rem、ex、ch、cap、ic、lh、vw與vh類、cq類)或%
+ * @param {Number} [opt.fontSizeScale=1] 輸入字型大小縮放倍率數字，預設1。格式：大於等於0之有限數字或數字字串
+ * @param {Number|String} [opt.fontSizeDef] 輸入內文字型大小字串，例如'14px'，預設為12*fontSizeScale+fontSizeUnit。格式：字串型之數字或數字加單位(單位限fontSizeUnit格式所列者)，或CSS字型大小關鍵字(如'small'、'x-large'、'smaller'、'inherit')；Number型別不採用(改用預設)
+ * @param {Number|String} [opt.fontSizeH1] 輸入h1字型大小字串，預設為20*fontSizeScale+fontSizeUnit，格式同fontSizeDef
+ * @param {Number|String} [opt.fontSizeH2] 輸入h2字型大小字串，預設為16*fontSizeScale+fontSizeUnit，格式同fontSizeDef
+ * @param {Number|String} [opt.fontSizeH3] 輸入h3字型大小字串，預設為14*fontSizeScale+fontSizeUnit，格式同fontSizeDef
+ * @param {Number|String} [opt.fontSizeH4] 輸入h4字型大小字串，預設為12*fontSizeScale+fontSizeUnit，格式同fontSizeDef
+ * @param {Number|String} [opt.fontSizeH5] 輸入h5字型大小字串，預設為12*fontSizeScale+fontSizeUnit，格式同fontSizeDef
+ * @param {Number|String} [opt.fontSizeH6] 輸入h6字型大小字串，預設為12*fontSizeScale+fontSizeUnit，格式同fontSizeDef
+ * @param {Number|String} [opt.fontSizeP] 輸入p字型大小字串，預設為12*fontSizeScale+fontSizeUnit，格式同fontSizeDef
+ * @param {Number|String} [opt.fontSizeTab] 輸入表格文字字型大小字串，預設為11*fontSizeScale+fontSizeUnit，格式同fontSizeDef
+ * @param {Number|String} [opt.fontSizeCode] 輸入程式碼區塊字型大小字串，預設為10*fontSizeScale+fontSizeUnit，格式同fontSizeDef
+ * @param {String} [opt.textAlignH1='left'] 輸入h1對齊方式，例如'left'、'center'、'right'，預設'left'。格式：left、right、center、justify、justify-all、start、end、match-parent、inherit、initial、unset、revert、revert-layer
+ * @param {String} [opt.textAlignH2='left'] 輸入h2對齊方式，預設'left'，格式同textAlignH1
+ * @param {String} [opt.textAlignH3='left'] 輸入h3對齊方式，預設'left'，格式同textAlignH1
+ * @param {String} [opt.textAlignH4='left'] 輸入h4對齊方式，預設'left'，格式同textAlignH1
+ * @param {String} [opt.textAlignH5='left'] 輸入h5對齊方式，預設'left'，格式同textAlignH1
+ * @param {String} [opt.textAlignH6='left'] 輸入h6對齊方式，預設'left'，格式同textAlignH1
+ * @param {Number|String} [opt.imgWidthMax=null] 輸入圖片樣式給予最大寬度，可輸入數字500單位為px，或是字串例如'100%'，預設null。格式：大於等於0之數字或數字字串(單位px)；數字加單位之字串(單位限fontSizeUnit格式所列者)；或none、max-content、min-content、fit-content、stretch、inherit、initial、unset、revert、revert-layer
+ * @param {Boolean} [opt.debug=false] 輸入是否輸出警告布林值，須恰為true才生效，預設false。上列樣式類選項給了而不合格式時警告其鍵名與預設值(不含傳入之值)，同一行程相同之警告只輸出一次
+ * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，僅debug為true時使用，未給則用console.warn，預設null
  * @param {String} [opt.htmlTemp=null] 輸入模板字串，其內須取代{title}與{html}，預設null
  * @param {Boolean} [opt.imgConvertToBase64=true] 輸入本機圖片是否自動轉Base64內嵌布林值，預設true。md語法圖與原始<img>標籤之src皆以md所在資料夾解析路徑(絕對路徑則照用)，原始<img>之src值可為雙引號、單引號或無引號，同一行(同一段文字)可有任意多個，只處理<img>標籤之src屬性(data-src與其他標籤之src不處理)，程式碼區塊與行內程式碼內之文字不視為圖片引用；具通訊協定(如https:、data:)之網址不處理。true時輸出為自足html，各圖重新編碼為PNG內嵌，圖片總量過大(base64合計超過上限)則reject。false時不讀取、不轉碼，圖片src改寫為本機絕對路徑(Windows為反斜線形式，Word可解析；正斜線與百分比編碼不可)，輸出html不可攜，僅供同機之後續處理(如轉Word)。兩種模式下，圖片檔不存在皆reject，訊息列出全部缺圖路徑
+ * @param {String} [opt.imgFdLimit=null] 輸入限定輸出中可載入資源之來源之資料夾字串，用於處理不受信任之md(例如服務端轉換請求之md時傳入其作業夾)，未給(undefined、null)不限。給了須為trim後非空之字串，否則reject 'invalid opt.imgFdLimit: must be a non-empty string'(不改用預設)，經path.resolve後為限定資料夾(相對路徑依工作目錄)；另非一般物件之opt(陣列、類別實例、原始值、函數)不論是否帶本鍵皆reject 'invalid opt: must be a readable object'。給了有效值時，md轉出內容(不含htmlTemp)之各參照須合於下列規則，否則reject：(1)<img>之src(md語法圖與原始<img>)須為解析後位於限定資料夾內之本機檔(依實體位置判定，跟進junction與符號連結；限定資料夾本身不算)或data: URL；空值與只有錨點(#…)者無外部存取，維持原樣。其餘一律不允許：絕對路徑或..跳出限定資料夾、其他磁碟、\\起首之路徑(UNC、裝置命名空間與\\?\寫法，即使指向限定資料夾內亦同；以字串判定，不存取該路徑)、通訊協定(http:、https:、file:等)、協定相對(//)，以及輸出中未經本套件登記之相對路徑(如寫成<image>標籤者)。(2)其他可載入資源之參照只收data: URL、只有錨點(#…)與空值(不收任何路徑或網址)：srcset(各候選逐一判定)、poster、非<img>之src(video、audio、source、track、input、mglyph等)、background、href與xlink:href(svg之image、feImage、pattern、textPath等；超連結a、area與MathML元素除外)、style屬性與<style>內容與SVG呈現屬性(fill、stroke、filter、clip-path、mask、marker-start/mid/end、color-profile)及動畫之values、by內之url()；該等CSS值中之image-set()、image()、cross-fade()、src()、@import與progid:一律不收(CSS跳脫先還原後判定)。須使用者動作者(超連結、form action)與不載入者(cite、usemap)不在內；本套件自身之兩個樣式表<link>(highlight.js與KaTeX之CDN)不受限，開啟html之程式可能連網取得。判定於缺圖檢查與讀取任何圖檔之前，reject訊息固定且只含處數(如 '2 resource reference(s) are not allowed by opt.imgFdLimit')，不含路徑或網址。兩種imgConvertToBase64模式皆適用
  * @param {Function} [opt.funProcFpOut=null] 輸入處理輸出檔名函數，函數會傳入{fpOut,pretitle}，分別為原始輸出檔位置與提取Markdown內pretitle區文字，預設null
  * @returns {Promise} 回傳Promise，resolve回傳成功訊息，reject回傳錯誤訊息
  * @example
@@ -108,6 +183,14 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
     let tableHorizontalAlignmentCenter = get(opt, 'tableHorizontalAlignmentCenter', null)
     if (!isbol(tableHorizontalAlignmentCenter)) {
         tableHorizontalAlignmentCenter = true
+    }
+
+    //imgFdLimit, 限定輸出中可載入資源之來源, 未給(undefined, null)不限; 屬資料範圍之K3例外: 給了而非字串或trim後為空即拒, 不改用預設
+    //  以getOptReader嚴格讀取(讀取一次, 讀取拋錯亦拒); 既讀本鍵, 非一般物件之opt(陣列, 類別實例, 原始值, 函數)一律拒(不論是否帶本鍵), 未給(undefined, null)之opt照常
+    let imgFdLimit = null
+    let vImgFdLimit = getOptReader('w-md2html WMd2html', opt).strict('imgFdLimit', null, (s) => isestr(s) && s.trim() !== '', 'a non-empty string')
+    if (vImgFdLimit !== null) {
+        imgFdLimit = path.resolve(vImgFdLimit)
     }
 
     //check
@@ -218,7 +301,7 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
 
     //取得輸出(最終html)之可見文字中仍殘留之{…}(即圖表編號與模板符號取代後仍對不上任何圖表名者): 以渲染後之html為準, 移除程式碼(code, pre)、數學式(math, katex)、style與script後, 於區塊邊界以換行分隔之文字取出
     //  文字節點內之空白(含軟換行)依html規則視為單一空白; 被移除之元素與區塊邊界以換行取代, 故不會拼出原文不存在之字串, 也不會將跨越程式碼或區塊之大括號視為一對
-    //  屬性值(alt, title, href)不是可見文字不檢查; 逸出之大括號在輸出中是可見文字故會列出; math與katex: KaTeX同時輸出MathML與顯示層(後者含字面之大括號, 如\{x\}); style: 套件自身之樣式含選項值(如fontFamilies), 可能出現單行之{…}; script: 使用者內容中者已於md2html清洗時移除, 自訂模板(htmlTemp)中者仍在
+    //  屬性值(alt, title, href)不是可見文字不檢查; 逸出之大括號在輸出中是可見文字故會列出; math與katex: KaTeX同時輸出MathML與顯示層(後者含字面之大括號, 如\{x\}); style: 其內容不是可見文字, 折疊空白後套件自身之樣式與自訂模板(htmlTemp)內之style皆可能出現單行之{…}; script: 使用者內容中者已於md2html清洗時移除, 自訂模板(htmlTemp)中者仍在
     //  inline以外之元素皆視為區塊(清洗後只剩標準html/svg元素, 預設顯示皆已知), 不依CSS實際顯示
     let getUnresolvedRefs = async (html) => {
         let inlineTags = new Set(['a', 'abbr', 'acronym', 'audio', 'b', 'bdi', 'bdo', 'big', 'button', 'canvas', 'cite', 'data', 'del', 'dfn', 'em', 'embed', 'font', 'i', 'iframe', 'img', 'input', 'ins', 'kbd', 'label', 'mark', 'meter', 'nobr', 'object', 'output', 'picture', 'progress', 'q', 'rp', 'rt', 'ruby', 's', 'samp', 'select', 'small', 'source', 'span', 'strike', 'strong', 'sub', 'sup', 'svg', 'textarea', 'time', 'tt', 'u', 'var', 'video', 'wbr'])
@@ -292,14 +375,41 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
     //本機圖片引用: md語法圖(image token)與原始<img>標籤(html token, cvPicRef)皆於walkTokens只登記並暫以佔位符取代src, 待md2html完成後再依imgConvertToBase64一次寫入(fillImgs)
     //  why 佔位符: ①DOMPurify會移除值為Windows絕對路徑(C:\...)之src(視為未知通訊協定), 絕對路徑只能於清洗之後寫入; ②圖片之data URL不經marked, DOMPurify與jsdom, 其堆積不隨圖片總量放大(清洗後堆積約為html字元數之35倍)
     //  路徑一律以md所在資料夾解析(絕對路徑照用), 同一檔共用一個佔位符; 空值, 具通訊協定(https:, data:, file:等), 協定相對(//)與錨點(#)者非本機圖, 維持原值不處理
+    //  有imgFdLimit時: 不允許之引用亦給佔位符(fpsImg之值為null), 使其於輸出中現形而由chkImgFdLimit計數並拒絕(否則file:等之src被清洗移除後靜默消失)
     let phImg = '' //佔位符前綴, 讀入md後決定
-    let fpsImg = [] //已登記之圖片絕對路徑, 佔位符之編號即其索引
+    let fpsImg = [] //已登記之圖片絕對路徑, 佔位符之編號即其索引; null為imgFdLimit不允許之引用
     let kpFpImg = {} //絕對路徑對應之編號
+
+    //imgFdLimit之本機圖判定: 先以字串判定, 不合者不存取檔案系統(避免對網路分享發出連線): \\起首(UNC, 裝置命名空間與\\?\寫法)及與限定夾不同根(其他磁碟)者不允許;
+    //  其餘依實體位置判定(跟進junction與符號連結), 限定夾本身不算; 無從判定(如無權限, 懸空連結)而拋錯者不允許
+    let isInImgFd = (ref, fp) => {
+        if (/^[\\/]{2}/.test(ref) || !isPathInside(path.parse(imgFdLimit).root, fp, { path, includeSelf: true })) {
+            return false
+        }
+        try {
+            return isPathInside(imgFdLimit, fp, { path, real: true })
+        }
+        catch (err) {
+            return false
+        }
+    }
+
+    let regRefused = () => {
+        fpsImg.push(null)
+        return `${phImg}${size(fpsImg) - 1}`
+    }
+
     let regImg = (ref) => {
         if (!isestr(ref) || /^(?:[A-Za-z][A-Za-z0-9+.-]+:|\/\/|#)/.test(ref)) { //協定至少2字元, 故磁碟代號(C:\)不誤判為協定
+            if (imgFdLimit !== null && isestr(ref) && !isNoAccessSrc(ref)) {
+                return regRefused()
+            }
             return null
         }
         let fp = path.resolve(fdIn, ref)
+        if (imgFdLimit !== null && !isInImgFd(ref, fp)) {
+            return regRefused()
+        }
         if (kpFpImg[fp] === undefined) {
             kpFpImg[fp] = size(fpsImg)
             fpsImg.push(fp)
@@ -325,6 +435,61 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
             }
             return `<${name}${attrs.slice(0, a.index)}src="${ph}"${attrs.slice(a.index + a.length)}>`
         })
+    }
+
+    //imgFdLimit之檢查: md2html轉出內容(mdh, 不含htmlTemp)之每一處可載入資源之參照, 有不允許者reject, 訊息固定且只含處數; 須於缺圖檢查與讀取任何圖檔之前呼叫
+    //  ①不允許之佔位符(登記時已判定, 含落於<textarea>, <title>等文字內者)
+    //  ②輸出DOM(含<template>內容)之各元素: <img>之src非佔位符者(原始碼掃描不到而仍進入輸出之寫法, 如<image>標籤, <kbd>後之文字, <!-->之後等)只准空值, 錨點與data:;
+    //    其餘參照依IMG_FD_REF_ATTRS與IMG_FD_CSS_ATTRS判定; <link>另准本套件自身之樣式表(清洗已移除使用者之<link>, 故輸出中者由本套件所加)
+    let chkImgFdLimit = async (mdh) => {
+        let n = 0
+        for (let m of mdh.matchAll(new RegExp(`src="${phImg}(\\d+)"`, 'g'))) {
+            if (fpsImg[Number(m[1])] === null) {
+                n++
+            }
+        }
+        let clib = 'jsdom'
+        let { JSDOM } = await import(clib)
+        let { styleSrcs } = await md2html('', { mergeStyle: false }) //本套件自身之樣式表位址
+        let { window } = new JSDOM(mdh)
+        let rePh = new RegExp(`^${phImg}(\\d+)$`)
+        let isAllowed = (el, name, v) => {
+            if (name === 'src' && el.localName === 'img') {
+                let m = rePh.exec(v)
+                return (m !== null && Number(m[1]) < size(fpsImg)) || isNoAccessSrc(v) //已登記之佔位符: 允許者通過, 不允許者已於①計
+            }
+            if (name === 'srcset') {
+                return getSrcsetUrls(v).every(isNoAccessSrc)
+            }
+            if (name === 'href' || name === 'xlink:href') {
+                let isHyperlink = el.namespaceURI === NS_MATHML || el.localName === 'a' || el.localName === 'area'
+                return isHyperlink || (el.localName === 'link' && styleSrcs.includes(v)) || isNoAccessSrc(v)
+            }
+            if (IMG_FD_REF_ATTRS.includes(name)) {
+                return isNoAccessSrc(v)
+            }
+            return !IMG_FD_CSS_ATTRS.includes(name) || isNoAccessCss(v)
+        }
+        let chkRoot = (root) => {
+            each(root.querySelectorAll('*'), (el) => {
+                each(el.attributes, (attr) => {
+                    if (!isAllowed(el, attr.name, attr.value)) {
+                        n++
+                    }
+                })
+                if (el.localName === 'style' && !isNoAccessCss(el.textContent)) {
+                    n++
+                }
+                if (el instanceof window.HTMLTemplateElement) {
+                    chkRoot(el.content)
+                }
+            })
+        }
+        chkRoot(window.document)
+        window.close()
+        if (n > 0) {
+            throw new Error(`${n} resource reference(s) are not allowed by opt.imgFdLimit`)
+        }
     }
 
     //輸出html之圖片src寫入: 先檢查各圖檔是否存在(缺圖一次列出全部), base64模式再檢查總量, 通過後才轉碼; 於md2html完成後呼叫, 此時html仍只含佔位符
@@ -617,6 +782,11 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
     }
     catch (err) {
         console.log(err)
+    }
+
+    //限定圖片來源(imgFdLimit), 於缺圖檢查與讀取任何圖檔之前
+    if (imgFdLimit !== null) {
+        await chkImgFdLimit(mdh)
     }
 
     //圖片src寫入(缺圖或base64總量過大則reject), 於警告偵測之後, 使其解析之html不含base64資料

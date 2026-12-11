@@ -151,13 +151,21 @@
 
 - 測試:`test/unit-md2html-deps.test.mjs` 之 DOMPurify 7 條(on*、script/iframe、javascript:、移除 `<style>`、各位置之 `<style>`、程式碼中之 `<style>` 字樣照常顯示、mergeStyle 只留套件之 `<style>`)與 WMd2html 1 條(只留套件之 `<style>`).
 
+## R-ATTR-01 以字串組出之 HTML 屬性值須逸出雙引號
+
+- 規則:src 內以樣板字串組 html 屬性(`="${…}"`)而值含使用者可控內容(md 之圖片 alt、title、網址,選項值 `imgWidthMax`)者,一律先逸出 `"`(md2html 之 `escAttr`;WMd2html 寫路徑時逸出 `& " < >`).只逸出 `"` 之理由:md 內之 `&amp;` 等字元參照原由瀏覽器解碼,另逸出 `&` 會雙重逸出;屬性值內之 `<`、`>` 不會結束屬性.
+- why(2026-12-11,主控裁示併修):`a" onerror="…`、`"><img src=…>` 之類提前結束屬性,清洗雖移除可執行者,仍可插入任意元素(外部 `<img>`、連結);含引號之合法 alt/title 亦被截斷.
+- 盤點指令:`git grep --untracked -nF '="${' -- src`.判準:`md2html.mjs` image renderer 之 `src`/`alt`/`title`/`style` 皆經 `escAttr`;`md2html.mjs` styleSrcs 之 `<link href>`(套件常數)與 `WMd2html.mjs` 之佔位符、base64、已逸出之路徑不需另逸出.新增組屬性之站點須對照此判準.
+- 測試:`test/md2html.test.mjs` 〈md2html 圖片之屬性值逸出〉6 條;`test/unit-imgFdLimit.test.mjs` 〈md圖之alt, title與網址內之標籤文字為屬性值, 不成為元素〉.
+- 樣式類選項值寫入 `<style>` 與 `style` 屬性另受 R-STYLEOPT-01 之格式限制.
+
 ## R-FIGREF-01 圖表名只取「圖n」「表n」所在之文字;取代後對不上之 `{…}` 須警告
 
 - 規則:①`WMd2html` 之 `cvItemNum` 取圖表名一律經 `getItemName`:以「註解或標籤」為單位由左而右掃描該行(註解整段略過;標籤屬性值可含 `<`、`>`,故其他標籤屬性值內的「`<img`」字樣不是圖片),標籤名為 `img` 且 `getAttr` 取得之 `src` 非空者整個移除(`getAttr` 逐屬性解析,名稱與分隔只認 HTML 空白 `[ \t\n\f\r]`、不含 U+00A0,名稱不分大小寫、重複屬性取第一個、值可為雙引號/單引號/無引號且無引號值至空白或 `>` 為止);有移除圖片時,再移除「內容只剩空白、標籤、註解與被移除之圖片(至少一個)」之連結 `<a>…</a>`(否則 html2str 會輸出其 href;原本就沒有文字之連結不動);接著 `html2str`,**有移除圖片且純文字已不含「圖n/表n」**(原本只在被移除之 img 或其他標籤之屬性內)即非圖題、回傳 null 不登記(該行仍照舊佔用編號);其餘照舊去掉「圖n」→ trim → 包成 `{名}`.**無 src 或 src 為空之 img 不移除**(html2str 對其只輸出 alt,同修前);**沒有移除任何 img 之行走與修前逐字相同之路徑**.②寫檔前(模板取代與後處理之後)對最終輸出 `h` 呼叫 `getUnresolvedRefs(h)`,輸出之可見文字中仍有 `{…}` 即 `console.log` 一行 `warning: N reference(s) match no figure/table name: …` 列出(去重、依首次出現順序),不中斷轉換、不改回傳值('ok')、不增選項.
 - why(取名):`html2str`(wsemi)把 `<img>` 轉成「alt [src]」文字是通用 html→純文字之設計,不是缺陷;需要的是「圖題文字」,故由呼叫端(本套件)先移除有 src 之 img,不在 wsemi 改(改了影響其他呼叫者,且圖題語意之判斷本就屬本套件).**修 bug 的範圍限定在「修前必定出錯」那一類輸入(同行有 src 之 img),其餘路徑要能證明與修前逐字相同**:截斷「圖n」之前的文字、移除 svg、移除無 src 或 src 為空之 img、一律清除空連結都曾試過,皆改變修前已可解析之輸出(sol 外審實例:`{前文⏎ 甲}`、svg 內文字之圖名、`<img alt="圖n 甲" src=''>`、原本就空之連結).
-- why(警告):判準定為「輸出的可見文字中仍殘留之 `{…}`」,即下游 docx 檢查(`checkDocxTables`)會報「大括號殘留」者.以**最終輸出之 DOM**(jsdom,`import(clib)` 動態載入,同 md2html.mjs 慣例)為準:①文字節點內之 HTML 空白(含軟換行)折疊為單一空白;②`code, pre, style, script, math, .katex, .katex-error` 以 `\n` 取代;③inline 元素白名單以外之元素前後插 `\n`;④取 `textContent`(再折疊連續空白)後以 `/\{[^{}\n]*[^{}\s][^{}\n]*\}/g` 取出.**不採「在 md 原文上排除」**:`walkTokens` 收集 token raw 後自 md 刪除或計次差,曾因 token raw 與 md 文字不盡相同(引用/清單已去前綴、表格 `\|` 與 `\[` 已還原、CR 已正規化、圖片 alt 不渲染 codespan、html 區塊範圍由 marked 判定)而漏警或誤報(sol 外審前三輪共 31 條,多數屬此);渲染後 DOM 就是輸出本身,排除範圍即元素.排除 `.katex` 因 KaTeX 同時輸出 MathML 與含字面大括號之顯示層(`\{x\}`);`style` 因套件自身樣式含選項值(`fontFamilies: ['{字型}']`),且折疊空白後多行 CSS 變單行;`script` 因自訂模板(`htmlTemp`)中可有 script(使用者內容中者 md2html 清洗時已移除).代價/語意:逸出之 `\{x\}` 在輸出中是可見文字故會列出;屬性值(alt/title/href)不是可見文字不檢查;軟換行折疊為空白(列 `{跨行 引用}`);區塊邊界依元素種類不依 CSS 實際顯示.警告以 `console.log` 輸出(非致命訊息;缺圖已於 2026-10-29 改為 reject,見 R-IMGREF-01).`getUnresolvedRefs` 於圖片 `src` 寫入之前執行,解析之 html 只含佔位符、不含 base64(R-IMGREF-01),可見文字不受影響.
+- why(警告):判準定為「輸出的可見文字中仍殘留之 `{…}`」,即下游 docx 檢查(`checkDocxTables`)會報「大括號殘留」者.以**最終輸出之 DOM**(jsdom,`import(clib)` 動態載入,同 md2html.mjs 慣例)為準:①文字節點內之 HTML 空白(含軟換行)折疊為單一空白;②`code, pre, style, script, math, .katex, .katex-error` 以 `\n` 取代;③inline 元素白名單以外之元素前後插 `\n`;④取 `textContent`(再折疊連續空白)後以 `/\{[^{}\n]*[^{}\s][^{}\n]*\}/g` 取出.**不採「在 md 原文上排除」**:`walkTokens` 收集 token raw 後自 md 刪除或計次差,曾因 token raw 與 md 文字不盡相同(引用/清單已去前綴、表格 `\|` 與 `\[` 已還原、CR 已正規化、圖片 alt 不渲染 codespan、html 區塊範圍由 marked 判定)而漏警或誤報(sol 外審前三輪共 31 條,多數屬此);渲染後 DOM 就是輸出本身,排除範圍即元素.排除 `.katex` 因 KaTeX 同時輸出 MathML 與含字面大括號之顯示層(`\{x\}`);`style` 因其內容不是可見文字——套件自身樣式之多行 CSS 折疊空白後變單行,自訂模板(`htmlTemp`)於 body 內放置之 `<style>` 亦可含單行之 `{…}`(樣式類選項值不能含大括號,見 R-STYLEOPT-01);`script` 因自訂模板(`htmlTemp`)中可有 script(使用者內容中者 md2html 清洗時已移除).代價/語意:逸出之 `\{x\}` 在輸出中是可見文字故會列出;屬性值(alt/title/href)不是可見文字不檢查;軟換行折疊為空白(列 `{跨行 引用}`);區塊邊界依元素種類不依 CSS 實際顯示.警告以 `console.log` 輸出(非致命訊息;缺圖已於 2026-10-29 改為 reject,見 R-IMGREF-01).`getUnresolvedRefs` 於圖片 `src` 寫入之前執行,解析之 html 只含佔位符、不含 base64(R-IMGREF-01),可見文字不受影響.
 - 單一擁有者:`src/WMd2html.mjs` 之 `reTag`(標籤掃描式,與 R-IMGREF-01 之 `cvPicRef` 共用,單一定義)、`findAttr`/`getAttr`(同,2026-10-31 由 `getAttr` 拆出 `findAttr` 回傳位置供 `cvPicRef` 改寫,`getAttr` 行為不變)、`getItemName`(取名)、`getUnresolvedRefs`(偵測)與寫檔前之警告輸出段.md2html(瀏覽器端)不處理圖表編號.`walkTokens` 只登記 image 與 html token 內 `<img>` 之本機圖(R-IMGREF-01),不涉圖表名.
-- 盤點指令:`git grep --untracked -n "html2str" -- src`,應只有 `import` 與 `getItemName` 內一處;`git grep --untracked -n "warning:" -- src` 應只有一處;`git grep --untracked -n "import(clib)" -- src` 應有 md2html.mjs 與 WMd2html.mjs 各一.
+- 盤點指令:`git grep --untracked -n "html2str" -- src`,應只有 `import` 與 `getItemName` 內一處;`git grep --untracked -n "warning:" -- src` 應只有一處;`git grep --untracked -n "import(clib)" -- src` 應有 md2html.mjs 一處、WMd2html.mjs 兩處(`getUnresolvedRefs`、R-IMGFD-01 之 `chkImgFdLimit`).
 - 站點全集與判準(2026-10-25):
 
 | 站點 | 判準 |
@@ -187,7 +195,7 @@
 - why 佔位符(不在 `md2html` 之前或 `walkTokens` 內直接寫路徑/base64):①**DOMPurify 會移除值為 Windows 絕對路徑(`C:\…`)之 `src`**(視為未知通訊協定,實測 `<img src="C:\x.png">` 清洗後成 `<img>`),絕對路徑只能於清洗之後寫入——審計 md2docx-run01 §7.2 預期「改寫 href 即可」未涵蓋此點;②base64 資料不進 marked、DOMPurify、jsdom:修前清洗後堆積約為 html 字元數之 35 倍,預設堆積(4288MB)下約 80~100MB 圖片即 OOM 中止行程(離開碼 134,呼叫端收不到 reject);改後 150 張(82MB)RSS 649MB(修前約 4294MB)、耗時 5.3s(修前約 30s).
 - 上限常數 `IMG_BASE64_MAX_CHARS = 2 ** 27` 之依據(2026-10-29,Node v24.22.1,1600x900 雜訊 PNG 每張 0.52MiB,量測腳本副本見任務證據夾 `md2html-run01-evidence/scripts/meas-run.mjs`,`./tmp/` 已清):圖片不經 DOM 後峰值記憶體隨 base64 字元數線性成長(RSS 約 4.5~5 倍、堆積約 1~2 倍):150/300/450/600 張(1.09/2.18/3.27/4.36 億字元)RSS 649/1091/1527/1982MB;750 張(5.45 億字元)超過 V8 字串上限(536,870,888)丟 `Invalid string length`;245 張(1.78 億字元)於 `--max-old-space-size=384`(堆積上限 576MB)通過、300 張於同設定 OOM、於 512 通過.取 2^27(約 96MiB 之 PNG,與審計「約 80 MB 量級」一致)於 576MB 堆積上限下有約 1.3 倍餘裕;**可提高**(實測 4288MB 預設堆積下 4.36 億字元仍通過),但小堆積機器風險隨之增加,未經裁示不提高.
 - 單一擁有者:`src/WMd2html.mjs` 之 `regImg`、`cvPicRef`(只由 `walkTokens` 呼叫;掃描式 `reTag` 與 `findAttr` 與 R-FIGREF-01 之 `getItemName` 共用)、`fillImgs`、`phImg`、`fpsImg`/`kpFpImg` 與常數 `IMG_BASE64_MAX_CHARS`;`wi.base64` 只應出現在 `fillImgs`.`md2html.mjs`(瀏覽器端)不處理檔案路徑,`funWalkTokens` 之契約不變.
-- 盤點指令:`git grep --untracked -nE "wi\.base64|path\.resolve\(fdIn|fsIsFile|IMG_BASE64_MAX_CHARS|regImg\(" -- src`:`wi.base64` 應只有 `fillImgs` 內一處;`path.resolve(fdIn` 只有 `regImg`;`regImg(` 呼叫只有 `cvPicRef` 與 `walkTokens`;`fsIsFile` 於 `WMd2html` 為 fpIn 檢查與 `fillImgs` 缺圖檢查.另 `git grep --untracked -nE "cvPicRef\(|new RegExp\(reTag|split\(.*src=" -- src`:`cvPicRef(` 呼叫只有 `walkTokens` 一處(定義除外);`new RegExp(reTag` 只有 `getItemName` 與 `cvPicRef` 兩處(`reTag` 定義處之註解亦會列出);無 `split(…src=` 之結果(2026-10-31 前逐行 `split('src="')` 之寫法不得復現).
+- 盤點指令:`git grep --untracked -nE "wi\.base64|path\.resolve\(fdIn|fsIsFile|IMG_BASE64_MAX_CHARS|regImg\(" -- src`:`wi.base64` 應只有 `fillImgs` 內一處;`path.resolve(fdIn` 只有 `regImg`;`regImg(` 呼叫只有 `cvPicRef` 與 `walkTokens`;`fsIsFile` 於 `WMd2html` 為 fpIn 檢查與 `fillImgs` 缺圖檢查.另 `git grep --untracked -nE "cvPicRef\(|new RegExp\(reTag|split\(.*src=" -- src`:`cvPicRef(` 呼叫只有 `walkTokens` 一處(定義除外);`new RegExp(reTag` 只有 `getItemName` 與 `cvPicRef` 兩處(`reTag` 定義處之註解亦會列出);無 `split(…src=` 之結果(2026-10-31 前逐行 `split('src="')` 之寫法不得復現).有 `opt.imgFdLimit` 時之拒絕與輸出檢查見 R-IMGFD-01.
 - 站點全集與判準(2026-10-29):
 
 | 站點 | 判準 |
@@ -221,8 +229,8 @@
 
 - 規則:①`tableHorizontalAlignmentCenter` 將 table 設 inline-table 時,只於 `style` 屬性末尾附加 `display: inline-table;`(`setInlineTable`,前值未以 `;` 結尾先補;既有 display 帶 `!important` 則附加之宣告亦帶;已為 `inline-table` 不重複),**不得以 `el.style.xxx = …` 賦值**(賦值會使整串 style 由 DOM 實作重新序列化);外包 div 以 `setAttribute('style', 'text-align: center;')`.②`new JSDOM(html)` 只用預設選項(不設 `runScripts`、`resources`),建構子回傳即視為完整解析,不讀 `readyState`、不等 `load`、不用 `getComputedStyle`、不用 canvas.③`rowSpan`/`colSpan` 直接用 DOM 之 IDL 值(已夾限),不自行 `parseInt`.
 - why①:jsdom 31 之 CSS 引擎重寫,對 `el.style` 賦值後整串 style 之序列化結果與 30.x 不同:`page-break-*` 被改寫為 `break-*`(Word 匯入只認 `page-break-*`)、`-webkit-` 前綴被移除、字型名引號被拿掉、簡寫重排與值正規化;30.x 則靜默丟棄大寫屬性名、`mso-*`、`filter`、不合法宣告(31 同樣丟 `mso-*`、`filter`).改以字串附加後,輸出與 jsdom 版本、瀏覽器引擎皆無關(同一份 src 於 jsdom 30.1.3、31.0.0 之輸出逐字相同;HeadlessChrome 156 與 Node 端相同).
-- 單一擁有者:`src/md2html.mjs` 之 `setInlineTable`(含其呼叫處);`src/WMd2html.mjs` 之 `getUnresolvedRefs`.
-- 盤點指令:①`git grep -n -E "\.style(\.[A-Za-z]+)* *=[^=]" -- src`,判準:`.style` 賦值 0 處(`.style` 只出現在 `setInlineTable` 之讀取 `.style.display`、`.style.getPropertyPriority`,及說明註解);②`git grep -n -E "getComputedStyle|runScripts|resources *:|readyState|createCanvas|getContext|fromURL|fromFile|\.serialize\(" -- src`,判準:0 命中;③`git grep -n "new JSDOM" -- src`,判準:恰 2 處(`md2html.mjs` `new JSDOM('')`、`WMd2html.mjs` `new JSDOM(html)`),皆無第二個引數(預設選項).
+- 單一擁有者:`src/md2html.mjs` 之 `setInlineTable`(含其呼叫處);`src/WMd2html.mjs` 之 `getUnresolvedRefs`、`chkImgFdLimit`(R-IMGFD-01).
+- 盤點指令:①`git grep -n -E "\.style(\.[A-Za-z]+)* *=[^=]" -- src`,判準:`.style` 賦值 0 處(`.style` 只出現在 `setInlineTable` 之讀取 `.style.display`、`.style.getPropertyPriority`,及說明註解);②`git grep -n -E "getComputedStyle|runScripts|resources *:|readyState|createCanvas|getContext|fromURL|fromFile|\.serialize\(" -- src`,判準:0 命中;③`git grep -n "new JSDOM" -- src`,判準:恰 3 處(`md2html.mjs` `new JSDOM('')`、`WMd2html.mjs` `new JSDOM(html)`〔`getUnresolvedRefs`〕與 `new JSDOM(mdh)`〔`chkImgFdLimit`〕),皆無第二個引數(預設選項).
 - 站點全集與判準(2026-11-14,jsdom 31.0.0):
 
 | 站點 | 依賴之 jsdom 行為 | 31 破壞性變更之影響 | 判準 |
@@ -234,24 +242,84 @@
 | `src/md2html.mjs:36-47、883-886` `setInlineTable`、外包 div(原為 `el.style.display=`、`wrap.style.textAlign=`) | CSSOM 賦值後整串序列化 | **受影響**(見上 why①) | 已調適 |
 | `src/WMd2html.mjs:225-248` `getUnresolvedRefs`:`new JSDOM(html)` 後同步 `createTreeWalker`、`querySelectorAll`、`replaceWith/before/after`、`textContent`、`window.close()` | 建構子回傳完整解析 | HTML 解析改非同步(遇阻塞式 script 暫停);預設選項下 script 不載入不執行,實測 8 型含外部阻塞式 script/async/defer/module/document.write/link/@import/iframe 皆回傳即完整(`readyState` 30.x 為 `loading`、31 為 `interactive`,不屬契約) | 不受影響,測試鎖定 |
 | `test/unit-imgPath.test.mjs:63、544` `new JSDOM(html)` | 測試端解析輸出 | 同上 | 不受影響 |
+| `src/WMd2html.mjs` `chkImgFdLimit`:`new JSDOM(mdh)` 後同步 `querySelectorAll`、`attributes`、`namespaceURI`、`textContent`、`window.HTMLTemplateElement`、`template.content`、`window.close()`(2026-12-11,R-IMGFD-01) | 建構子回傳完整解析;parse5 之標籤改寫(`<image>`→`img`) | (2026-12-11 新增站點) | 以 R-IMGFD-01 之測試鎖定 |
 
 - 測試:`test/unit-md2html-jsdom.test.mjs` 27 條——table 之 style 不改寫與 display 覆寫 13 條(①)、jsdom 行為契約 6 條(②③:預設選項即完整解析 8 型、片段解析、rowSpan/colSpan 夾限、畸形跨度不丟錯、宣告主版號與已安裝一致且 Node 符合 engines、1000 層巢狀)、未解析引用警告於含 script/外部資源之自訂模板 8 條(②);另 `test/md2html.test.mjs` 之 table 置中既有案.指令:`npx mocha --no-parallel "test/unit-md2html-jsdom.test.mjs" --timeout 180000`
 - 驗證紀錄(2026-11-14,jsdom 30.1.3 → 31.0.0):①**修前紅**:未調適之 src(以 el.style 賦值)配 jsdom 31 跑新測試 10 敗、17 綠(綠者為 jsdom 行為與警告之守衛案).②**變異**:`setInlineTable` 拿掉 `!important` 分支、拿掉已為 inline-table 之早退、改為「已有 display 即不覆寫」、`getUnresolvedRefs` 於首個 `<script` 截斷,4 種全被抓到(1、1、3、6 條敗).③**等價比對**(L3):同一份輸入(md 207 份×2 組選項=414、WMd2html 26、jsdom 探測 133,共 573)於 30.1.3 與 31.0.0 各跑兩次,同版兩次逐位元組相同(決定性);調適後 src 於兩版輸出 0 差異(md 414、WMd2html 26);調適前 src 兩版差異 24/414,皆僅 `<table style>` 屬性值(其餘逐位元組相同).④**瀏覽器端**:以 w-package-tools 之 `rollupFile` 將 src 打包至暫存夾,headless Chromium 156 載入實跑 9 案與 Node 端預期逐字相同.⑤`npm audit --omit=dev` 0 vulnerabilities.
 - 已知限制:巢狀深度——轉換遞迴上限在 jsdom/parse5 之 `innerHTML` 序列化(`serializeElement` 遞迴),未預熱行程約 2200 層通過、2300 層丟 `Maximum call stack size exceeded`(30.1.3 與 31.0.0 相同,每次新行程階梯探測各 3 次);已預熱行程可更深(6000 層邊界成敗不定);屬既有限制,範圍外未修.
+
+## R-IMGFD-01 `opt.imgFdLimit`:限定輸出中可載入資源之來源(服務端轉換不受信任之 md)
+
+- 規則:①未給(`undefined`、`null`)不限,行為與輸出與無此選項時逐位元相同(R-ATTR-01 之引號逸出除外).②給了而非字串、或 trim 後為空,即 reject `invalid opt.imgFdLimit: must be a non-empty string`(不含值;屬資料範圍之 K3 例外:給了而無效即拒,不改用預設),以 `getOptReader` 之 `strict` 讀取一次;非一般物件之 opt(陣列、類別實例、原始值、函數)**不論是否帶本鍵**皆 reject `invalid opt: must be a readable object`(2026-12-11 裁示:不做舊版相容).③給了有效值(經 `path.resolve`)時,md 轉出內容(不含 `htmlTemp`)之參照:`<img>` 之 `src` 須為限定夾內之本機檔(`isPathInside(限定夾, fp, { path, real: true })`,依實體位置,跟進 junction 與符號連結,限定夾本身不算)或 `data:`,空值與 `#` 起首原樣保留;**其他可載入資源之參照只收 `data:`、`#…` 與空值**(預設拒絕,2026-12-11 裁示,不做 Word 實測).`\\` 起首與不同根之圖片引用以字串判定,**不得存取檔案系統**(避免對網路分享發出連線).④有任一不允許即 reject `N resource reference(s) are not allowed by opt.imgFdLimit`(只含處數,逐屬性計),須於缺圖檢查與任何圖檔之 stat／讀取之前;`imgConvertToBase64` 兩值皆適用.
+- 清單:`src/WMd2html.mjs` 模組層常數 `IMG_FD_REF_ATTRS`(src、srcset、poster、background、href、xlink:href)與 `IMG_FD_CSS_ATTRS`(style 與 SVG 呈現屬性、values、by),逐項理由寫在常數註解;`<style>` 元素之內容同 CSS 判定;`<template>` 內容遞迴.清單之依據為 DOMPurify 預設允許屬性中可載入資源者——**升版 dompurify 時須重新盤點**:比對 `node_modules/dompurify/dist/purify.cjs.js` 內組成 `DEFAULT_ALLOWED_ATTR` 之 `const html`、`const svg`、`const mathMl`、`const xml` 四個陣列之新增項,可載入資源者加入常數並補測試.
+- 例外(不拒):超連結 `a`、`area` 與 MathML 元素之 `href`／`xlink:href`(須使用者動作);`form action`、`cite`、`usemap`(不自動載入);本套件 `styleSrcs` 之兩個 CDN `<link>`(以 `md2html('', { mergeStyle: false })` 取得網址清單,逐字相等;使用者寫入之 `<link>` 由清洗移除).
+- CSS 判定(`isNoAccessCss`):先還原跳脫(`\十六進位` 與 `\字元`)、轉小寫,含 `image-set(`、`image(`、`cross-fade(`、`src(`、`@import`、`progid:` 或非 `data:`／`#`／空之 `url(` 即不允許(不解析 CSS,寧嚴).三個必守之點(2026-12-11,自查實測各有放行案例):①跳脫出之 `"`、`'`、`)` 不是語法字元,還原為 U+FFFD(否則 `url(\)/../x)`、`url('\')/../x')` 被讀成空值);②`url(` 與值之間只認 CSS 空白(tab、LF、FF、CR、半形空格),不用 `\s`(否則不換行空白、全形空白之後的 `data:` 被當成 data:,瀏覽器則視為相對路徑);③空值只認無引號或成對空字串(`url(' )…')` 引號內之 `)` 不結束 url).超界跳脫(大於 U+10FFFF)還原為 U+FFFD.`srcset` 依 HTML 之候選解析(`getSrcsetUrls`:網址不含空白,尾端逗號分隔候選,描述子之圓括號內逗號不分隔,且**括號不巢狀**,第一個 `)` 即離開),各候選皆須合規.
+- why 兩段檢查(缺一即漏):①登記時 `regImg` 對不允許之引用仍給佔位符而 `fpsImg[i] = null`:否則 `file:`、`javascript:` 等之 src 被 DOMPurify 靜默移除、處數亦不準;②輸出時 `chkImgFdLimit(mdh)`:數 `src="佔位符"` 中 `fpsImg[N] === null` 者(含落於 `<textarea>`、`<title>` 文字內、DOM 看不到者),再以 jsdom 解析輸出掃全部元素之屬性——原始碼掃描(`walkTokens`→`cvPicRef`)掃不到而仍進入輸出之寫法(`<image src>`、`<kbd>`／`<code>` 起首之原樣文字、`<!-->` 與 `--!>` 之解析差異、`<template>` 內容,及 `<img>` 以外之一切元素)只有這一段抓得到.
+- 檢查對象取「仍在輸出中者」(清洗移除者不計,與 `fillImgs` 只讀輸出中出現之佔位符一致),且不漏之依據:只有出現於輸出之佔位符編號對應之檔會被讀取,佔位符只由 `regImg` 產生(登記時已判定;`phImg` 避開 md 與 `htmlTemp` 既有字串),其餘非佔位符之 `src` 一律由 DOM 掃描把關.
+- 單一擁有者:`src/WMd2html.mjs` 之 `regImg`、`isInImgFd`、`regRefused`、`chkImgFdLimit` 與模組層 `IMG_FD_REF_ATTRS`、`IMG_FD_CSS_ATTRS`、`NS_MATHML`、`isNoAccessSrc`、`isNoAccessCss`、`getSrcsetUrls`.`md2html.mjs`(瀏覽器端)無此選項.
+- 盤點指令:`git grep --untracked -nE "imgFdLimit|isInImgFd|isNoAccessSrc|isNoAccessCss|getSrcsetUrls|IMG_FD_|regRefused|chkImgFdLimit" -- src`;判準:`regRefused()` 呼叫恰 2 處(皆在 `regImg`)、`isInImgFd(` 呼叫恰 1 處(`regImg`)、`isNoAccessSrc` 之使用只在 `regImg` 與 `chkImgFdLimit`、`isNoAccessCss(` 呼叫恰 2 處(屬性與 `<style>` 內容,皆在 `chkImgFdLimit`)、`chkImgFdLimit(` 呼叫恰 1 處且位於 `fillImgs(h)` 呼叫之前.新增任何讀圖或寫圖路徑時,須先經 `regImg`(R-IMGREF-01);新增任何寫入輸出之屬性時,判斷是否可載入資源.
+- 站點全集與判準:
+
+| 寫法 | 判準(給了 imgFdLimit 時) |
+|---|---|
+| md 語法圖(行內、參照式、註腳、表格、標題、清單、引用、連結內) | 經 `walkTokens`→`regImg`,有測試 |
+| 原始 `<img>` 之 `src` | 經 `cvPicRef`→`regImg`,有測試 |
+| `<image src>`、`<kbd>`／`<code>` 後之文字、`<!-->`／`--!>`、`<template>` | 由輸出 DOM 掃描拒絕,有測試 |
+| `<textarea>`、`<title>` 文字內之 md 圖與 `<img>` | 由佔位符計數拒絕,有測試 |
+| `file:`、`javascript:`、`http:`、`https:`、`//`、絕對路徑、`..`、UNC、`\\?\`(含指向夾內者)、其他磁碟 | reject,有測試 |
+| 限定夾內之 junction 指向夾外／經夾外 junction 指入夾內 | reject／允許,有測試 |
+| `data:`、空值、`#…` | 允許,有測試 |
+| CSS 空白以外之空白、跳脫出或引號內之引號與 `)`、`srcset` 描述子內多個 `(` | reject,有測試(2026-12-11 自查,修前放行) |
+| 檢查之後之字串取代(`<li>` 加 style、Footnotes 之 h2)| 不改變已檢查之元素:前提為序列化器(jsdom 31／parse5 8)逸出屬性值內之 `<`,有測試釘住 |
+| HTML 註解(含條件式註解) | 清洗移除,不進輸出(2026-12-11 探測,無獨立測試) |
+| `srcset`(`img`、`source`)、`video` 之 `poster`／`src`、`audio`／`source`／`track`／`input`／`mglyph` 之 `src` | 只收 `data:`／`#`／空,有測試 |
+| svg `image`／`feImage`／`pattern`／`textPath` 之 `href`／`xlink:href`、非超連結元素之 `href`、`background` | 同上,有測試 |
+| `style` 屬性、`<style>` 內容、SVG 呈現屬性、`animateColor` 之 `values`／`by` 內之 `url()` 等 | 只收 `data:`／`#`／空,有測試 |
+| 超連結 `a`／`area`、`form action`、`cite`、`usemap`、套件自身之樣式 `<link>` | 刻意不檢查,有測試 |
+| `htmlTemp`(呼叫端提供) | 刻意不檢查,有測試 |
+
+- 測試:`test/unit-imgFdLimit.test.mjs`(以 `spyFs` 替身使 `\\` 起首與指定路徑之 fs 呼叫拋錯,UNC 案不連網;junction 建於 `test/_tmp/` 內,`afterEach` 拆除).指令:`npx mocha --no-parallel "test/unit-imgFdLimit.test.mjs" --timeout 180000`.
+- 變異(2026-12-11,主控之 mutcheck,改動行):見 `sgud/state/state.md`〈版本與驗證〉;等價判定者之理由:`getOptReader` 之 tag(只用於本套件不呼叫之 `get`)、`isPathInside` 第一道之 `path`／`includeSelf` 與第二道之 `path`(本用法同結果)、`catch` 分支清空後回 `undefined`(回傳值只供否定判斷)、`window.close()`(移除後無殘留資源).改動這幾行時須重判.
+- 已知限制:①本套件自身之兩個 CDN 樣式表 `<link>` 仍寫入輸出,開啟 html 之程式可能連網(固定網址,不含使用者資料,md 無法改動;2026-12-11 裁示:維持,README 寫明此例外,要求主機完全不對外者由開啟端擋網路);②以實體路徑判定,限定夾內指向夾外之硬連結視為夾內檔(md 無法建立硬連結);③判定與讀檔之間若有他行程同時改寫限定夾內之路徑(如換成 junction),不在本選項防護內.
+- 樣式類選項值依 R-STYLEOPT-01 限定格式,不能經 `<style>` 寫入元素;`chkImgFdLimit` 對 `<style>` 內容與非套件 `<link>` 之檢查自此無輸入可達,保留為縱深防護.
+
+## R-STYLEOPT-01 樣式類選項值須合於格式(寫入 `<style>` 與 `style` 屬性者)
+
+- 規則:呼叫端之選項值寫入 `<style>`(styleDef)或 html 屬性者,先以該鍵之格式判定;給了而不合格式者取該鍵預設(dspec K3:排版鍵,不屬安全、資料範圍、寫入目標、埠之例外,故不 reject);`undefined`、`null` 視為未給;`opt.debug` 恰為 `true` 時以固定詞彙提示(不含值),經 `getOptReader(...).warn`.各格式皆不含 `< > ; { } \ / * @`,值不能結束宣告、規則區塊或 `<style>` 元素,亦不能開啟 CSS 註解;空白(字型名除外)只認 CSS 空白(tab、LF、FF、CR、半形空格),字型名收 tab 與 Unicode 空白分隔字元(`\p{Zs}`)、不收換行.提示須含鍵名、要求之格式與取用之預設.
+- why(2026-12-11,主控裁示):樣式值於清洗之後寫入,未檢查時可改變輸出結構(轉檔服務之請求可帶這些鍵),並使 `opt.imgFdLimit` 失效.
+- 單一擁有者:`src/md2html.mjs` 之格式常數(`reColor`、`reSize`、`reAlign`、`reImgWidth`、`reUnit`、`reNum`、`reFontName`)與 `getStyleOpt`;`WMd2html` 經 `md2html` 取得同一判定.
+- 格式表:
+
+| 鍵 | 寫入位置 | 格式 | 不合者 | 理由 |
+|---|---|---|---|---|
+| `tableBorderColor` | styleDef 之 `border` | `#` 3/4/6/8 位十六進位;`rgb`/`rgba`/`hsl`/`hsla`(括號內僅數字、`,`、`.`、`%`、CSS 空白);`[a-z]+`;可 `!important` | `#666` | 常用顏色寫法皆在內;具名色以字母界定,不列清單 |
+| `fontFamilies` | styleDef 之 `font-family`(各項以 `'…'` 包) | 非空陣列(快照後逐項判定),各項只含 `\p{L}\p{M}\p{N}`、`\p{Zs}`、tab、`_ , -` 與成對引號段 | 內建清單(整個) | 字型名含中日韓文字與空白;引號須成對,否則吞掉其後宣告 |
+| `fontSizeUnit` | 組入 10 個預設字型大小 | CSS 長度單位或 `%`,前後無空白 | `pt` | 列舉單位 |
+| `fontSizeScale` | 同上(乘數) | `isnum` 且大於等於 0 之有限數 | `1` | 數值鍵 |
+| `fontSizeDef`、`fontSizeH1`~`H6`、`fontSizeP`、`fontSizeTab`、`fontSizeCode` | styleDef 之 `font-size` | 字串:數字(可帶單位)、字型大小關鍵字、CSS-wide 關鍵字;可 `!important` | 基數×`fontSizeScale`+`fontSizeUnit` | 單一尺寸值;不收函數寫法 |
+| `textAlignH1`~`H6` | styleDef 之 `text-align` | `left`、`right`、`center`、`justify`、`justify-all`、`start`、`end`、`match-parent`、CSS-wide 關鍵字;可 `!important` | `left` | 列舉 |
+| `imgWidthMax` | 圖片 `style` 之 `max-width` | 數字或數字字串(大於等於 0,去前後空白後補 `px`);字串:數字加單位、`none`、`max-content`、`min-content`、`fit-content`、`stretch`、CSS-wide 關鍵字;可 `!important` | 不設 `max-width` | 尺寸值 |
+
+- 不寫入 `<style>` 或 html 屬性之選項:`linkBlank`、`tableHorizontalAlignmentCenter`(布林,輸出固定字串)、`mergeStyle`、`debug`、`funLog`、`funWalkTokens`、`imgConvertToBase64`、`imgFdLimit`、`funProcFpOut`;`htmlTemp` 為呼叫端之原樣模板,刻意不檢查.
+- 盤點指令:`git grep --untracked -nE "get\(opt, '|getStyleOpt\('|getFontSize\('|getTextAlign\('" -- src`;判準:新增之選項值若寫入 styleDef 或 html 屬性,須經 `getStyleOpt` 以明定之格式判定並補入上表.
+- 範圍外(不含):不收 `calc()`、`var()`、`clamp()`、CSS Color 4 寫法、含 `.` 或括號之字型名(README〈Upgrade Notes〉已列);放寬須重新推演格式不含之字元.
+- 測試:`test/unit-styleOpt.test.mjs`(56 條:每鍵注入值 21 條、合格值正向對照、格式邊界、`opt.debug` 提示、`WMd2html` 路徑).指令:`npx mocha --no-parallel "test/unit-styleOpt.test.mjs" --timeout 180000`.
 
 ## R-TEST-01 測試清單與基準檔重產規則
 
 | 測試檔 | 涵蓋 | 條數 |
 |---|---|---|
 | `test/unit-imgPath.test.mjs` | 本機圖片引用:路徑模式、缺圖 reject、base64 總量上限、原始 `<img>` 之 `src` 屬性解析(R-IMGREF-01) | 45(+1 pending) |
-| `test/md2html.test.mjs` | DOM 後處理(display:none、data-for=br/tab、逐欄樣式、linkBlank、表格置中) 13 條;表格標記擴充 35 條(R-TABLE-01、R-CODEFONT-01:行內 code 字級 8、逐欄樣式依邏輯欄 5、合併儲存格 22) | 48 |
+| `test/md2html.test.mjs` | DOM 後處理(display:none、data-for=br/tab、逐欄樣式、linkBlank、表格置中) 13 條;表格標記擴充 35 條(R-TABLE-01、R-CODEFONT-01:行內 code 字級 8、逐欄樣式依邏輯欄 5、合併儲存格 22);圖片屬性值逸出 6 條(R-ATTR-01) | 54 |
 | `test/genNumForPicAndTab.test.mjs` | 圖表自動編號與交叉引用 | 4 |
 | `test/unit-genNumRefs.test.mjs` | 圖表名取法(單行/多行)與未解析引用警告(R-FIGREF-01) | 17 |
 | `test/WMd2html.test.mjs` | report.md 全文逐字比對 `test/reportTrue.html`(現狀指紋;4.1.3、4.1.4 為表格標記之範例,與 `examples/ex-md2html.html` 同步,R-EXAMPLE-01) | 1 |
 | `test/unit-md2html-deps.test.mjs` | 依賴契約:KaTeX(CSS 版本、行內、區塊、nonStandard、throwOnError、含中文與字型外符號之公式不因 strict 變錯誤呈現,見 R-KATEX-01)、highlight(已知/未知/未指定語言)、footnote 屬性、marked renderer 與 async walkTokens、DOMPurify(on*、script/iframe、javascript:、`<style>` 移除與其邊界,見 R-SANITIZE-01)、WMd2html(CSS、`<style>` 移除、Footnotes 標題隱藏、圖片轉 base64) | 26 |
 | `test/unit-md2html-jsdom.test.mjs` | jsdom 依賴契約(R-JSDOM-01):table 置中時 style 宣告不改寫與 display 覆寫、預設選項下建構子回傳即完整解析、rowSpan/colSpan 夾限、含 script/外部資源之模板之未解析引用警告、宣告主版號與已安裝一致、1000 層巢狀 | 27 |
+| `test/unit-imgFdLimit.test.mjs` | `opt.imgFdLimit` 限定輸出中可載入資源之來源(R-IMGFD-01):無效值與讀取拋錯、非一般物件之 opt、未給時行為不變、允許之引用(夾內本機圖、`data:`、空值、錨點)、拒絕之引用(兩模式;不存取網路分享與其他磁碟)、原始碼掃描不到而由輸出 DOM 抓到之寫法、`<img>` 之 src 以外之參照(各屬性與 CSS)、佔位符與屬性值之邊界、時機與訊息、junction 實體位置判定、md 圖屬性值不成為元素(R-ATTR-01) | 181 |
+| `test/unit-styleOpt.test.mjs` | 樣式類選項值之格式(R-STYLEOPT-01) | 56 |
 
-- 指令:`npm test`(2026-11-14 jsdom 30.1.3 → 31.0.0 升版與 R-JSDOM-01 新增 27 條後為 168 passing、1 pending,升版前後既有 141 條皆綠[修前 jsdom 30.1.3 與升版後 31.0.0 配未調適 src 各為 141 passing、1 pending、0 failing];2026-11-09 之 R-KATEX-01 新增 3 條後為 141 passing、1 pending[見 state.md];同日稍早為 138 passing、1 pending,其中 `md2html.test.mjs` 48 條[13+35];2026-10-31 為 103 passing、1 pending,其中 `unit-imgPath` 45 條、其餘各檔合計 58 條[13+4+17+1+23];2026-10-29 為 76 passing、1 pending[`unit-imgPath` 之 `"` 路徑,Windows 無法建檔],加 `unit-imgPath` 21 條;2026-10-25 為 58 passing;2026-10-11 為 41,加 `unit-genNumRefs` 17 條).`test/report.md` 第 140 行標題含正文 `{n}`,`test/WMd2html.test.mjs` 轉換時會多印一行警告(屬實:該 `{n}` 對不上任何圖表名),不影響逐字比對.
+- 指令:`npm test`(2026-12-11 樣式類選項值之格式限制後為 411 passing、1 pending[`unit-styleOpt` 56];同日稍早 `opt.imgFdLimit` 擴及全部可載入資源之參照與屬性值逸出後為 342 passing、1 pending[`unit-imgFdLimit` 168、`md2html.test` 54;R-IMGFD-01、R-ATTR-01];同日稍早 `unit-imgFdLimit` 114 條時為 282 passing、1 pending;2026-11-14 jsdom 30.1.3 → 31.0.0 升版與 R-JSDOM-01 新增 27 條後為 168 passing、1 pending,升版前後既有 141 條皆綠[修前 jsdom 30.1.3 與升版後 31.0.0 配未調適 src 各為 141 passing、1 pending、0 failing];2026-11-09 之 R-KATEX-01 新增 3 條後為 141 passing、1 pending[見 state.md];同日稍早為 138 passing、1 pending,其中 `md2html.test.mjs` 48 條[13+35];2026-10-31 為 103 passing、1 pending,其中 `unit-imgPath` 45 條、其餘各檔合計 58 條[13+4+17+1+23];2026-10-29 為 76 passing、1 pending[`unit-imgPath` 之 `"` 路徑,Windows 無法建檔],加 `unit-imgPath` 21 條;2026-10-25 為 58 passing;2026-10-11 為 41,加 `unit-genNumRefs` 17 條).`test/report.md` 第 140 行標題含正文 `{n}`,`test/WMd2html.test.mjs` 轉換時會多印一行警告(屬實:該 `{n}` 對不上任何圖表名),不影響逐字比對.
 - 基準檔重產:`test/reportTrue.html` 僅在依賴升版造成之預期差異時重產;先列預期差異,以腳本逐行驗證差異僅限預期項目,經使用者授權才覆蓋.2026-10-07 重產,差異 3 行(KaTeX CSS 版本、base/strut/sizing 改名).2026-11-09 重產(主控授權,Gitea #112、#113):分兩階段驗證——① report.md 不動、僅 styleDef 增列行內 code 規則(R-CODEFONT-01),輸出差異為單一處純新增 36 行(0 刪除);② report.md 新增 4.1.3、4.1.4 兩節範例後,與修前之總差異為兩處純新增(styleDef 36 行、新增兩節 65 行,0 刪除),其餘 459 行逐字不變.重產指令:以 `test/WMd2html.test.mjs` 相同選項(`imgWidthMax:'500px'`)對 `test/report.md` 呼叫 `WMd2html` 寫至暫存路徑,與現行 `reportTrue.html` 以 `git diff --no-index -U0` 比對,確認僅新增後覆蓋.
 
 ## 已知限制

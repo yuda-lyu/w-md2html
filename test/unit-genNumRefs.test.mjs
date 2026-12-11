@@ -398,14 +398,15 @@ describe('unit-genNumRefs 圖表名取法與未解析引用警告', function() {
         assert.strict.deepEqual(refsOf(ws), ['{註腳正文}'])
     })
 
-    it('使用者之 MathML 視為數學式不警告; 套件自身樣式含選項值(fontFamilies)之單行大括號不警告', async function() {
+    //樣式類選項值不含大括號(R-STYLEOPT-01), 故以自訂模板於body內放含單行大括號之<style>
+    it('使用者之 MathML 視為數學式不警告; style 元素內之單行大括號不警告', async function() {
         let md = [
             '<math><mtext>{a}</mtext></math>',
             '',
         ].join('\n')
-        let { ret, h, ws } = await conv('mathml', md, { fontFamilies: ['{字型}'] })
+        let { ret, h, ws } = await conv('mathml', md, { htmlTemp: '<!DOCTYPE html><html><body><style>.x {color:red}</style>{html}</body></html>' })
         assert.strict.equal(ret, 'ok')
-        assert.strict.ok(h.includes('\'{字型}\''), '選項值確實進入輸出之樣式(使本案例能檢驗 style 之排除)')
+        assert.strict.ok(h.includes('<style>.x {color:red}</style>'), '大括號確實在輸出之style元素內(使本案例能檢驗 style 之排除)')
         assert.strict.deepEqual(refsOf(ws), [])
     })
 

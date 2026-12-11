@@ -2,6 +2,27 @@
 
 本檔為執行工作時特有之累積經驗,留給後續之嘗試、執行與判斷,由agent自行編列、擴充與維護.
 
+## 2026-12-11 限定圖片來源資料夾 `opt.imgFdLimit`(R-IMGFD-01;主控派工)
+
+- **限制類之檢查須對「輸出」做,不能只對登記點做**:只在 `walkTokens`/`cvPicRef` 判定時,下列寫法照樣進入輸出——`<image src>`(html 解析器視為 `<img>`)、md 圖之 alt/title 內注入之標籤、`<kbd>`/`<code>` 行內 raw 文字、`<!-->` 與 `--!>` 之後、`<template>` 內容(`querySelectorAll` 不進入,須另走訪 `template.content`).反向亦有漏:`file:`、`javascript:` 之 src 被 DOMPurify 靜默移除,輸出看不到,須於登記時給佔位符使其現形.兩段合用才不漏.
+- 佔位符落於 `<textarea>`、`<title>` 之文字內時不是 DOM 元素,須以字串計數(`src="佔位符N"`),不能只查 DOM.
+- **只以字串判定的拒絕要放在任何 fs 呼叫之前**:`\\` 起首(UNC、裝置命名空間)與其他磁碟之路徑一旦 `realpath`/`stat` 即可能對分享發出連線;測試以包裝 `fs` 之呼叫紀錄驗「不存取該路徑」,不靠讀碼.
+- 「未給時行為不變」以改前原始碼(`git archive HEAD src` 解至 `./tmp/`)與現行對拍整個輸出樹與訊息;對拍工具先以「多一檔、少一檔、改一數字」驗過——只改 `fpOut` 之變異抓不到 `funProcFpOut` 另寫他處之情形,變異須作用於輸出資料夾全部檔.
+- `mutcheck` 於原檔就地變異:執行中不可讀 `src` 當定稿(會讀到變異版;多行引數被換成 `undefined` 時行號亦位移),改讀其 `orig/` 或審查副本;探測腳本亦匯入開跑前複製之副本.
+- **擴及「全部可載入資源之參照」時,清單由清洗器之允許屬性反推**(DOMPurify 之 `DEFAULT_ALLOWED_ATTR` = html、svg、mathMl、xml 四陣列),比逐一舉元素完整:CSS 值不只 `style` 屬性,SVG 呈現屬性(`fill`、`filter`、`mask`、`marker-*` 等)與 `animateColor` 之 `values`/`by` 亦可含 `url()`.
+- DOMPurify 對 `srcset` 之值以 `data:` 起首者整個移除(`data:` 只在 `src`/`href`/`xlink:href` 放行),測 `srcset` 解析器之案要以 `#a` 當首個候選,否則斷言根本走不到解析器而照樣 resolve.
+- **屬性值注入只需逸出 `"`**:md 內之字元參照(`&amp;`)原由瀏覽器解碼,另逸出 `&` 會雙重逸出.改前 `![a](x.png 'say "hi"')` 之 title 亦被截斷,修注入同時修正既有合法寫法.
+- **以正規式判 CSS／srcset 的繞過都出在「和瀏覽器的切詞不一致」**(2026-12-11 自查,四類皆實測放行過,而當時之首版 168 案全綠):①JS 之 `\s` 含不換行空白、全形空白,CSS 空白只有 tab/LF/FF/CR/半形空格;②先把跳脫還原成明文再判,跳脫出來的引號與 `)` 就變成語法;③`url(' )…')` 引號內之 `)` 被當結束;④`srcset` 描述子之括號 HTML 不巢狀,用深度計數會吞掉後面的候選.寫這類判定時逐一對規格之切詞狀態機,測資放「規格上不算分隔／不算空白／不算結束」之字元.
+- 檢查後仍有字串取代(`<li>` 加帶引號之 `style`):安全是靠序列化器把屬性值內之 `<` 寫成 `&lt;`(parse5 8),非本套件自身保證,故以測試釘住;改後處理或降版 jsdom 時留意.
+
+## 2026-12-11 樣式類選項值之格式限制(R-STYLEOPT-01;主控派工)
+
+- **清洗之後才加入之內容,不受清洗保護**:`styleDef` 與圖片 `style` 由選項值組出,清洗(含移除 `<style>`)管不到;盤點注入面要從「寫入輸出之全部來源」列,不只看 md.
+- **給既有鍵加格式限制時,先列「原為合法而現改用預設者」**(`calc()`、CSS Color 4、含 `.` 之字型名),寫進 README 並交裁示;合格值之輸出以改前版對拍驗不變.
+- 合格值之對拍須讓各組選項之輸出彼此相異,否則 0 差異不代表有走到(以相異組數作自檢).
+- 改變既有行為後,前提改變之舊測試要改寫其前提(如以選項值把大括號帶進 `<style>` 之案,改以自訂模板帶入),不是只改預期值.
+- 提示訊息之測試只核鍵名與「取用之預設」時,「要求之格式」整段變成 `undefined` 仍全綠(變異測試存活多數屬此);訊息之每一組成段各要有斷言,拒收之每條分支(型別不對、項目不合)各要有案.
+
 ## 2026-11-14 jsdom 30.1.3 → 31.0.0 升版(R-JSDOM-01)
 
 - **升 jsdom 先盤 `.style` 賦值站點**:31 之 CSS 引擎重寫後,`el.style.display = …` 會使整串 `style` 屬性由引擎重新序列化,結果與 30.x 不同(`page-break-*`→`break-*`、`-webkit-` 前綴被移除、字型名引號被拿掉、簡寫重排),且 30.x 本就靜默丟棄大寫屬性名、`mso-*`、`filter`、不合法宣告.語意上最要緊的是 `page-break-*`(Word 匯入只認它).整串被序列化之屬性不是契約,改以字串附加自己要加的宣告(`setInlineTable`),輸出即與 DOM 實作無關(jsdom 30.1.3、31.0.0、Chromium 156 皆相同).
@@ -43,7 +64,7 @@
 - `test/reportTrue.html` 逐字比對失敗時,逐行再以標籤切 token 列出差異,以正規化(去 `katex-` 前綴、換版號)證明差異僅限預期項目後才重產.
 - 新裝套件後第一次跑測試可能極慢(本次首條 14 秒,平常 1.6 秒),屬冷啟動;以專用量測腳本重複量測後再下結論,不要當成效能退化.
 - KaTeX 渲染是否正確用真瀏覽器量:上標 `.msupsub .mtight` 之 fontSize 應為本文之 0.7 倍,`.katex-base` 之 display 應為 inline-block.跨來源樣式表讀 `cssRules` 會 SecurityError,改量套用效果(`.katex` 之 fontFamily 含 KaTeX_Main).
-- Playwright 不在本專案依賴內:可以 `pathToFileURL` 動態 import `C:/opensrc/開源-JS-004-5-w-screenctl/w-screenctl/node_modules/playwright/index.mjs`(1.63.0),chromium 已在 `%LOCALAPPDATA%/ms-playwright`.
+- Playwright 不在本專案依賴內:可以 `pathToFileURL` 動態 import 本機另一自有套件(w-screenctl)之 `node_modules/playwright/index.mjs`(1.63.0),chromium 已在 Playwright 之使用者層級瀏覽器資料夾.
 - 取已安裝版本:dompurify 之 exports 未開放 package.json(require 會 ERR_PACKAGE_PATH_NOT_EXPORTED),改以 fs 讀 `node_modules/dompurify/package.json`;katex 之 exports 有 `./*`,可 `require('katex/package.json')`.
 - 下游 bundler 相容性:以 acorn 對各套件 ESM 入口逐一嘗試 ecmaVersion,比較新舊版所需最低語法版本(本次皆未提高).
 - 本 shell 之 `rg` 為環境提供之別名,寫進文件之盤點指令改用 `git grep --untracked`.

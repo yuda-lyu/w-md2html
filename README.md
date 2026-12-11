@@ -23,8 +23,8 @@ A tool for Markdown to Html.
 
 | 名稱 | 參數 | 說明 |
 | --- | --- | --- |
-| WMd2html | fpIn, fpOut, [opt], [opt.linkBlank], [opt.tableHorizontalAlignmentCenter], [opt.tableBorderColor], [opt.fontFamilies], [opt.fontSizeUnit], [opt.fontSizeScale], [opt.fontSizeDef], [opt.fontSizeH1], [opt.fontSizeH2], [opt.fontSizeH3], [opt.fontSizeH4], [opt.fontSizeH5], [opt.fontSizeH6], [opt.fontSizeP], [opt.fontSizeTab], [opt.fontSizeCode], [opt.textAlignH1], [opt.textAlignH2], [opt.textAlignH3], [opt.textAlignH4], [opt.textAlignH5], [opt.textAlignH6], [opt.imgWidthMax], [opt.htmlTemp], [opt.imgConvertToBase64], [opt.funProcFpOut] | Markdown檔轉Html檔 |
-| md2html | md, [opt], [opt.linkBlank], [opt.tableHorizontalAlignmentCenter], [opt.tableBorderColor], [opt.fontFamilies], [opt.fontSizeUnit], [opt.fontSizeScale], [opt.fontSizeDef], [opt.fontSizeH1], [opt.fontSizeH2], [opt.fontSizeH3], [opt.fontSizeH4], [opt.fontSizeH5], [opt.fontSizeH6], [opt.fontSizeP], [opt.fontSizeTab], [opt.fontSizeCode], [opt.textAlignH1], [opt.textAlignH2], [opt.textAlignH3], [opt.textAlignH4], [opt.textAlignH5], [opt.textAlignH6], [opt.imgWidthMax], [opt.funWalkTokens], [opt.mergeStyle] | Markdown轉Html |
+| WMd2html | fpIn, fpOut, [opt], [opt.linkBlank], [opt.tableHorizontalAlignmentCenter], [opt.tableBorderColor], [opt.fontFamilies], [opt.fontSizeUnit], [opt.fontSizeScale], [opt.fontSizeDef], [opt.fontSizeH1], [opt.fontSizeH2], [opt.fontSizeH3], [opt.fontSizeH4], [opt.fontSizeH5], [opt.fontSizeH6], [opt.fontSizeP], [opt.fontSizeTab], [opt.fontSizeCode], [opt.textAlignH1], [opt.textAlignH2], [opt.textAlignH3], [opt.textAlignH4], [opt.textAlignH5], [opt.textAlignH6], [opt.imgWidthMax], [opt.debug], [opt.funLog], [opt.htmlTemp], [opt.imgConvertToBase64], [opt.imgFdLimit], [opt.funProcFpOut] | Markdown檔轉Html檔 |
+| md2html | md, [opt], [opt.linkBlank], [opt.tableHorizontalAlignmentCenter], [opt.tableBorderColor], [opt.fontFamilies], [opt.fontSizeUnit], [opt.fontSizeScale], [opt.fontSizeDef], [opt.fontSizeH1], [opt.fontSizeH2], [opt.fontSizeH3], [opt.fontSizeH4], [opt.fontSizeH5], [opt.fontSizeH6], [opt.fontSizeP], [opt.fontSizeTab], [opt.fontSizeCode], [opt.textAlignH1], [opt.textAlignH2], [opt.textAlignH3], [opt.textAlignH4], [opt.textAlignH5], [opt.textAlignH6], [opt.imgWidthMax], [opt.debug], [opt.funLog], [opt.funWalkTokens], [opt.mergeStyle] | Markdown轉Html |
 
 <!-- wpt:api:end -->
 
@@ -33,6 +33,47 @@ To view some examples for more understanding, visit examples:
 > **convertCoordinate:** [ex-md2html.html](https://yuda-lyu.github.io/w-md2html/examples/ex-md2html.html) [[source code](https://github.com/yuda-lyu/w-md2html/blob/master/docs/examples/ex-md2html.html)]
 
 ## Upgrade Notes
+
+### Behavior change after 1.1.79：樣式類選項值須合於格式，否則改用預設
+
+`md2html` 與 `WMd2html` 之樣式類選項值會寫入 `<style>`（`mergeStyle:false` 時為 `styleDef`）或圖片之 `style` 屬性。過去原樣寫入，不合 CSS 之值可使輸出之結構改變（`opt.imgFdLimit` 之限定亦因此可被繞過）；現各鍵須合於下表格式。
+
+- 給了而不合格式者改用該鍵之預設值，不 reject；`undefined`、`null` 視為未給。
+- `opt.debug:true` 時另輸出提示，如 `[w-md2html md2html] invalid opt.textAlignH1: must be a CSS text-align keyword, using default 'left'`（不含傳入之值；出口為 `opt.funLog`，未給為 `console.warn`；同一行程相同之提示只輸出一次）。
+- 合於格式之值，輸出與過去相同。
+
+| 鍵 | 格式 | 不合格式時 |
+| --- | --- | --- |
+| `tableBorderColor` | `#` 加 3、4、6 或 8 位十六進位；`rgb()`、`rgba()`、`hsl()`、`hsla()`（括號內僅數字、逗號、小數點、`%`、空白）；僅英文字母之色名 | `#666` |
+| `fontFamilies` | 非空陣列，各項僅含 Unicode 字母與數字、空白（含 tab 與全形空白，不含換行）、`-`、`_`、`,` 與成對之單或雙引號 | 內建字型清單（任一項不合則整個列表） |
+| `fontSizeUnit` | CSS 長度單位或 `%` | `pt` |
+| `fontSizeScale` | 大於等於 0 之有限數字（含數字字串） | `1` |
+| `fontSizeDef`、`fontSizeH1`～`fontSizeH6`、`fontSizeP`、`fontSizeTab`、`fontSizeCode` | 字串：數字（可帶 CSS 長度單位或 `%`）或字型大小關鍵字（如 `small`、`x-large`、`inherit`）；Number 型別不採用 | 各鍵基數 × `fontSizeScale`，接 `fontSizeUnit` |
+| `textAlignH1`～`textAlignH6` | `left`、`right`、`center`、`justify`、`justify-all`、`start`、`end`、`match-parent`、`inherit`、`initial`、`unset`、`revert`、`revert-layer` | `left` |
+| `imgWidthMax` | 大於等於 0 之數字（含數字字串，單位 px）；數字加 CSS 長度單位或 `%` 之字串；`none`、`max-content`、`min-content`、`fit-content`、`stretch`、`inherit`、`initial`、`unset`、`revert`、`revert-layer` | 不設 `max-width` |
+
+顏色、字型大小、對齊與 `imgWidthMax` 之字串可加 `!important`。
+
+- **原為合法之 CSS 而現改用預設者**：`calc()`、`var()`、`clamp()` 等函數；CSS Color 4 之寫法（如 `rgb(0 0 0 / 50%)`、`hsl(120deg 50% 50%)`、`oklch()`）；含 `.`、括號等字元之字型名。
+- `imgWidthMax` 之數字字串，前後空白現會去除（`' 500 '` 得 `500px`，過去得無效之寬度）；負數、`Infinity` 與十六進位字串改為不設寬度。
+
+### New option after 1.1.79：`opt.imgFdLimit` 限定輸出中可載入資源之來源
+
+**新增選項**（`WMd2html`；使用端需求）。用於處理不受信任之 md（例如服務端代使用者轉檔）：md 之圖片引用可寫絕對路徑、網路分享（`\\server\share\x.png`）、`..` 跳出或網址，也可用原始 html 寫其他會載入資源之元素；不限定時本機之任意圖檔會被內嵌進輸出，網址與協定相對（`//host/…`）寫法會原樣留在輸出，之後開啟 html（如交給 Word）時可能對外載入。
+
+- **未給（`undefined`、`null`）**：不限，輸出同過去（雙引號之逸出與樣式類選項之格式限制除外，見前後各節）。
+- **給了而非字串、或 trim 後為空**：reject `invalid opt.imgFdLimit: must be a non-empty string`（不改用預設）。
+- **給了有效字串**（經 `path.resolve` 後為限定資料夾），輸出中之參照須合於下列規則，否則 reject：
+  - `<img>` 之 `src`（md 語法圖與原始 `<img>`）：限定資料夾內之本機檔（依實體位置判定，跟進 junction 與符號連結；限定資料夾本身不算）或 `data:` URL；空值與只有錨點（`#…`）者原樣保留。跳出限定資料夾（絕對路徑或 `..`）、其他磁碟、`\\` 起首之路徑（以字串判定，不存取該路徑）、`http:`／`https:`／`file:` 等協定、`//host/…` 一律不允許。
+  - 其他會載入資源之參照：只收 `data:`、`#…` 與空值，任何路徑或網址皆不允許。包括 `srcset`、`poster`、`<video>`／`<audio>`／`<source>`／`<track>`／`<input>` 之 `src`、`background`、svg 之 `href`／`xlink:href`，以及 `style` 屬性、`<style>` 內容與 svg 呈現屬性內之 `url()`；CSS 之 `image-set()`、`@import` 等一律不允許。
+  - 不在內：超連結（`<a>`、`<area>`）與 `form action`（須使用者動作）、`cite` 與 `usemap`（不載入）。
+  - reject 發生在讀取任何圖檔與缺圖檢查之前，訊息只含處數（如 `2 resource reference(s) are not allowed by opt.imgFdLimit`），`imgConvertToBase64` 兩種值皆適用。
+  - **例外**：本套件自身之兩個 CDN 樣式表 `<link>`（highlight.js、KaTeX）不受限，開啟 html 時可能連網取得。其網址固定、不含使用者資料，md 無法改動；要求主機完全不對外者，由開啟 html 之一端擋網路。呼叫端自備之 `htmlTemp` 亦不檢查。
+- **行為變更**：`WMd2html` 之 `opt` 若非一般物件（陣列、類別實例、原始值、函數），不論是否帶 `imgFdLimit` 一律 reject `invalid opt: must be a readable object`；未給（`undefined`、`null`）與一般物件照常。
+
+### Behavior change after 1.1.79：md 圖之 alt、title、網址內之雙引號改為逸出
+
+`md2html` 與 `WMd2html` 輸出之 `<img>`，其 `alt`、`title`、`src`、`style` 內之雙引號改寫為 `&quot;`。過去引號會提前結束屬性值，其後之文字成為其他屬性或元素（清洗仍作用，但可插入指向外部之元素），含引號之合法寫法亦被截斷（如 `![a](x.png 'say "hi"')` 之 `title` 只剩 `say`）。不含雙引號者輸出不變。
 
 ### Behavior change with the jsdom 31 upgrade：`tableHorizontalAlignmentCenter` 不再改寫 table 既有之 `style` 宣告
 
@@ -186,6 +227,12 @@ test()
     .catch((err) => {
         console.log('catch', err)
     })
+```
+
+處理不受信任之 md(如服務端代使用者轉檔)時,傳入 `imgFdLimit` 限定可載入資源之來源,例如該次請求之作業資料夾(見〈Upgrade Notes〉):
+
+```js
+await WMd2html(path.join(fdJob, 'in.md'), path.join(fdJob, 'out.html'), { imgFdLimit: fdJob })
 ```
 
 把 Markdown 字串轉為 html 字串(`mergeStyle` 預設 `false`,不含套件樣式):
