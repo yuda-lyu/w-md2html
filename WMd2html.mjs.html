@@ -67,9 +67,21 @@ import getFileTrueName from 'wsemi/src/getFileTrueName.mjs'
 import getPathParent from 'wsemi/src/getPathParent.mjs'
 import fsIsFile from 'wsemi/src/fsIsFile.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
+import htmlEncode from 'wsemi/src/htmlEncode.mjs'
 import isPathInside from 'wsemi/src/isPathInside.mjs'
 import wi from 'w-image-proc/src/WImageProc.mjs'
 import md2html from './md2html.mjs'
+
+
+//轉給md2html之opt鍵(樣式類選項21鍵與debug、funLog): 由本函數以讀取器取原值(不檢測, 由md2html檢測與提示)後轉給, 不展開opt(展開會再讀一次存取器)
+//  md2html另有之linkBlank、tableHorizontalAlignmentCenter、funWalkTokens、mergeStyle由本函數自行組給
+let keysToMd2html = [
+    'tableBorderColor', 'fontFamilies', 'fontSizeUnit', 'fontSizeScale',
+    'fontSizeDef', 'fontSizeH1', 'fontSizeH2', 'fontSizeH3', 'fontSizeH4', 'fontSizeH5', 'fontSizeH6', 'fontSizeP', 'fontSizeTab', 'fontSizeCode',
+    'textAlignH1', 'textAlignH2', 'textAlignH3', 'textAlignH4', 'textAlignH5', 'textAlignH6',
+    'imgWidthMax',
+    'debug', 'funLog',
+]
 
 
 //imgConvertToBase64為true時, 內嵌於輸出html之圖片base64字元總量(各data URL長度之合計, 同圖多處引用逐處計)上限: 2^27字元, 約96MiB之PNG
@@ -155,23 +167,23 @@ let getSrcsetUrls = (v) => {
  *
  * @param {String} fpIn 輸入來源Markdown檔位置字串
  * @param {String} fpOut 輸入轉出Html檔位置字串
- * @param {Object} [opt={}] 輸入設定物件，預設{}
+ * @param {Object} [opt={}] 輸入設定物件，預設{}。須為一般物件(原型為Object.prototype或null)，只讀其自有屬性，不讀原型鏈上之鍵；給了而非一般物件(陣列、函數、類別實例、原始值等)時依opt.imgFdLimit之規定reject
  * @param {Boolean} [opt.linkBlank=true] 輸入連結是否為另開新頁布林值，預設true
  * @param {Boolean} [opt.tableHorizontalAlignmentCenter=true] 輸入表格是否水平置中布林值，預設true
  * @param {String} [opt.tableBorderColor='#666'] 輸入表格邊框顏色 (CSS color)。格式：'#'加3、4、6或8位十六進位；rgb()、rgba()、hsl()、hsla()且括號內只含數字、逗號、小數點、%與空白；或只含英文字母之具名色字
- * @param {string[]} [opt.fontFamilies=['Microsoft JhengHei','Avenir','Helvetica','Arial','sans-serif']] 輸入內文字型優先順序列表。格式：非空陣列，各項為只含Unicode字母數字、空白(tab與Unicode空白分隔字元，不含換行)、'-'、'_'、','與成對之單或雙引號之字串；任一項不合則整個列表改用預設
+ * @param {string[]} [opt.fontFamilies=['Microsoft JhengHei','Avenir','Helvetica','Arial','sans-serif']] 輸入內文字型優先順序列表。格式：非空陣列，各項為只含Unicode字母數字、空白(tab與Unicode空白分隔字元，不含換行)、'-'、'_'、','與成對之單或雙引號之字串；任一項不合則整個列表改用預設。寫入時不含引號之項目外包單引號，整項即完整引號字串(或以逗號分隔之多個完整引號字串與不含引號之名稱)之項目(如"'Times New Roman'")照原樣不再重複包引號，引號只包住項內一部分者(如'Arial "Foo"')仍外包單引號
  * @param {String} [opt.fontSizeUnit='pt'] 輸入字型大小單位字串，可使用例如'pt'、'px'等，預設'pt'。格式：CSS長度單位(px、pt、pc、in、cm、mm、q、em、rem、ex、ch、cap、ic、lh、vw與vh類、cq類)或%
  * @param {Number} [opt.fontSizeScale=1] 輸入字型大小縮放倍率數字，預設1。格式：大於等於0之有限數字或數字字串
- * @param {Number|String} [opt.fontSizeDef] 輸入內文字型大小字串，例如'14px'，預設為12*fontSizeScale+fontSizeUnit。格式：字串型之數字或數字加單位(單位限fontSizeUnit格式所列者)，或CSS字型大小關鍵字(如'small'、'x-large'、'smaller'、'inherit')；Number型別不採用(改用預設)
- * @param {Number|String} [opt.fontSizeH1] 輸入h1字型大小字串，預設為20*fontSizeScale+fontSizeUnit，格式同fontSizeDef
- * @param {Number|String} [opt.fontSizeH2] 輸入h2字型大小字串，預設為16*fontSizeScale+fontSizeUnit，格式同fontSizeDef
- * @param {Number|String} [opt.fontSizeH3] 輸入h3字型大小字串，預設為14*fontSizeScale+fontSizeUnit，格式同fontSizeDef
- * @param {Number|String} [opt.fontSizeH4] 輸入h4字型大小字串，預設為12*fontSizeScale+fontSizeUnit，格式同fontSizeDef
- * @param {Number|String} [opt.fontSizeH5] 輸入h5字型大小字串，預設為12*fontSizeScale+fontSizeUnit，格式同fontSizeDef
- * @param {Number|String} [opt.fontSizeH6] 輸入h6字型大小字串，預設為12*fontSizeScale+fontSizeUnit，格式同fontSizeDef
- * @param {Number|String} [opt.fontSizeP] 輸入p字型大小字串，預設為12*fontSizeScale+fontSizeUnit，格式同fontSizeDef
- * @param {Number|String} [opt.fontSizeTab] 輸入表格文字字型大小字串，預設為11*fontSizeScale+fontSizeUnit，格式同fontSizeDef
- * @param {Number|String} [opt.fontSizeCode] 輸入程式碼區塊字型大小字串，預設為10*fontSizeScale+fontSizeUnit，格式同fontSizeDef
+ * @param {Number|String} [opt.fontSizeDef] 輸入內文字型大小數字或字串，例如12或'14px'，預設為12*fontSizeScale+fontSizeUnit。格式：有效有限正數n(寫入n*fontSizeScale+fontSizeUnit，同預設之算式，與fontSizeScale之積須為有限數；包裝物件、bigint不收)；字串型之數字或數字加單位(單位限fontSizeUnit格式所列者，照用不乘倍率)，或CSS字型大小關鍵字(如'small'、'x-large'、'smaller'、'inherit')
+ * @param {Number|String} [opt.fontSizeH1] 輸入h1字型大小數字或字串，預設為20*fontSizeScale+fontSizeUnit，格式同fontSizeDef
+ * @param {Number|String} [opt.fontSizeH2] 輸入h2字型大小數字或字串，預設為16*fontSizeScale+fontSizeUnit，格式同fontSizeDef
+ * @param {Number|String} [opt.fontSizeH3] 輸入h3字型大小數字或字串，預設為14*fontSizeScale+fontSizeUnit，格式同fontSizeDef
+ * @param {Number|String} [opt.fontSizeH4] 輸入h4字型大小數字或字串，預設為12*fontSizeScale+fontSizeUnit，格式同fontSizeDef
+ * @param {Number|String} [opt.fontSizeH5] 輸入h5字型大小數字或字串，預設為12*fontSizeScale+fontSizeUnit，格式同fontSizeDef
+ * @param {Number|String} [opt.fontSizeH6] 輸入h6字型大小數字或字串，預設為12*fontSizeScale+fontSizeUnit，格式同fontSizeDef
+ * @param {Number|String} [opt.fontSizeP] 輸入p字型大小數字或字串，預設為12*fontSizeScale+fontSizeUnit，格式同fontSizeDef
+ * @param {Number|String} [opt.fontSizeTab] 輸入表格文字字型大小數字或字串，預設為11*fontSizeScale+fontSizeUnit，格式同fontSizeDef
+ * @param {Number|String} [opt.fontSizeCode] 輸入程式碼區塊字型大小數字或字串，預設為10*fontSizeScale+fontSizeUnit，格式同fontSizeDef
  * @param {String} [opt.textAlignH1='left'] 輸入h1對齊方式，例如'left'、'center'、'right'，預設'left'。格式：left、right、center、justify、justify-all、start、end、match-parent、inherit、initial、unset、revert、revert-layer
  * @param {String} [opt.textAlignH2='left'] 輸入h2對齊方式，預設'left'，格式同textAlignH1
  * @param {String} [opt.textAlignH3='left'] 輸入h3對齊方式，預設'left'，格式同textAlignH1
@@ -179,9 +191,9 @@ let getSrcsetUrls = (v) => {
  * @param {String} [opt.textAlignH5='left'] 輸入h5對齊方式，預設'left'，格式同textAlignH1
  * @param {String} [opt.textAlignH6='left'] 輸入h6對齊方式，預設'left'，格式同textAlignH1
  * @param {Number|String} [opt.imgWidthMax=null] 輸入圖片樣式給予最大寬度，可輸入數字500單位為px，或是字串例如'100%'，預設null。格式：大於等於0之數字或數字字串(單位px)；數字加單位之字串(單位限fontSizeUnit格式所列者)；或none、max-content、min-content、fit-content、stretch、inherit、initial、unset、revert、revert-layer
- * @param {Boolean} [opt.debug=false] 輸入是否輸出警告布林值，須恰為true才生效，預設false。上列樣式類選項給了而不合格式時警告其鍵名與預設值(不含傳入之值)，同一行程相同之警告只輸出一次
- * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，僅debug為true時使用，未給則用console.warn，預設null
- * @param {String} [opt.htmlTemp=null] 輸入模板字串，其內須取代{title}與{html}，預設null
+ * @param {Boolean} [opt.debug=false] 輸入是否輸出警告布林值，須恰為true才生效，預設false。上列樣式類選項給了而不合格式、linkBlank、tableHorizontalAlignmentCenter、htmlTemp、imgConvertToBase64、funProcFpOut給了而非預期型別、或該鍵之讀取拋錯(存取器拋錯)時，警告其鍵名與預設值(不含傳入之值)，同一行程相同之警告只輸出一次
+ * @param {Function} [opt.funLog=null] 輸入警告輸出函數，預設null。(1)上述debug警告：格式為(msg, { fn, reason, key })=>{}，僅debug為true時使用，未給則用console.warn。(2)圖表編號後仍對不上之{…}警告(其所列為md原文)：未給funLog(或非函數)時只以console.log輸出一行筆數('warning: N reference(s) match no figure/table name'，不含原文)；給了函數則改交funLog(msg, { fn, reason: 'unresolved', names })，msg同上之筆數訊息，原文{…}之陣列只在names，不再輸出至console，不須debug；檢查本身失敗時msg為'warning: failed to check unresolved references'、第二參數為{ fn, reason: 'failed', err }。funLog之拋錯與回傳之rejection皆忽略，不中斷轉換
+ * @param {String} [opt.htmlTemp=null] 輸入模板字串，其內須取代{title}與{html}，{title}取代為來源檔名(不含副檔名)經HTML逸出(&amp; &lt; > " ' 與`轉為字元參照)之字串，預設null
  * @param {Boolean} [opt.imgConvertToBase64=true] 輸入本機圖片是否自動轉Base64內嵌布林值，預設true。md語法圖與原始&lt;img>標籤之src皆以md所在資料夾解析路徑(絕對路徑則照用)，原始&lt;img>之src值可為雙引號、單引號或無引號，同一行(同一段文字)可有任意多個，只處理&lt;img>標籤之src屬性(data-src與其他標籤之src不處理)，程式碼區塊與行內程式碼內之文字不視為圖片引用；具通訊協定(如https:、data:)之網址不處理。true時輸出為自足html，各圖重新編碼為PNG內嵌，圖片總量過大(base64合計超過上限)則reject。false時不讀取、不轉碼，圖片src改寫為本機絕對路徑(Windows為反斜線形式，Word可解析；正斜線與百分比編碼不可)，輸出html不可攜，僅供同機之後續處理(如轉Word)。兩種模式下，圖片檔不存在皆reject，訊息列出全部缺圖路徑
  * @param {String} [opt.imgFdLimit=null] 輸入限定輸出中可載入資源之來源之資料夾字串，用於處理不受信任之md(例如服務端轉換請求之md時傳入其作業夾)，未給(undefined、null)不限。給了須為trim後非空之字串，否則reject 'invalid opt.imgFdLimit: must be a non-empty string'(不改用預設)，經path.resolve後為限定資料夾(相對路徑依工作目錄)；另非一般物件之opt(陣列、類別實例、原始值、函數)不論是否帶本鍵皆reject 'invalid opt: must be a readable object'。給了有效值時，md轉出內容(不含htmlTemp)之各參照須合於下列規則，否則reject：(1)&lt;img>之src(md語法圖與原始&lt;img>)須為解析後位於限定資料夾內之本機檔(依實體位置判定，跟進junction與符號連結；限定資料夾本身不算)或data: URL；空值與只有錨點(#…)者無外部存取，維持原樣。其餘一律不允許：絕對路徑或..跳出限定資料夾、其他磁碟、\\起首之路徑(UNC、裝置命名空間與\\?\寫法，即使指向限定資料夾內亦同；以字串判定，不存取該路徑)、通訊協定(http:、https:、file:等)、協定相對(//)，以及輸出中未經本套件登記之相對路徑(如寫成&lt;image>標籤者)。(2)其他可載入資源之參照只收data: URL、只有錨點(#…)與空值(不收任何路徑或網址)：srcset(各候選逐一判定)、poster、非&lt;img>之src(video、audio、source、track、input、mglyph等)、background、href與xlink:href(svg之image、feImage、pattern、textPath等；超連結a、area與MathML元素除外)、style屬性與&lt;style>內容與SVG呈現屬性(fill、stroke、filter、clip-path、mask、marker-start/mid/end、color-profile)及動畫之values、by內之url()；該等CSS值中之image-set()、image()、cross-fade()、src()、@import與progid:一律不收(CSS跳脫先還原後判定)。須使用者動作者(超連結、form action)與不載入者(cite、usemap)不在內；本套件自身之兩個樣式表&lt;link>(highlight.js與KaTeX之CDN)不受限，開啟html之程式可能連網取得。判定於缺圖檢查與讀取任何圖檔之前，reject訊息固定且只含處數(如 '2 resource reference(s) are not allowed by opt.imgFdLimit')，不含路徑或網址。兩種imgConvertToBase64模式皆適用
  * @param {Function} [opt.funProcFpOut=null] 輸入處理輸出檔名函數，函數會傳入{fpOut,pretitle}，分別為原始輸出檔位置與提取Markdown內pretitle區文字，預設null
@@ -220,25 +232,23 @@ let getSrcsetUrls = (v) => {
  */
 async function WMd2html(fpIn, fpOut, opt = {}) {
 
-    //linkBlank
-    let linkBlank = get(opt, 'linkBlank', null)
-    if (!isbol(linkBlank)) {
-        linkBlank = true
-    }
-
-    //tableHorizontalAlignmentCenter
-    let tableHorizontalAlignmentCenter = get(opt, 'tableHorizontalAlignmentCenter', null)
-    if (!isbol(tableHorizontalAlignmentCenter)) {
-        tableHorizontalAlignmentCenter = true
-    }
+    //opt之讀取(dspec 輸入參數之檢測機制 V4、V5、K3): 只讀一般物件之自有屬性(不讀原型鏈), 每鍵只取一次, 讀取拋錯者視為未給
+    //  只有imgFdLimit為K3例外之鍵(見下); 其餘鍵未給(undefined, null)取預設, 給了而非預期之型別者取預設, opt.debug時提示(不含值)
+    let rd = getOptReader('w-md2html WMd2html', opt)
 
     //imgFdLimit, 限定輸出中可載入資源之來源, 未給(undefined, null)不限; 屬資料範圍之K3例外: 給了而非字串或trim後為空即拒, 不改用預設
     //  以getOptReader嚴格讀取(讀取一次, 讀取拋錯亦拒); 既讀本鍵, 非一般物件之opt(陣列, 類別實例, 原始值, 函數)一律拒(不論是否帶本鍵), 未給(undefined, null)之opt照常
     let imgFdLimit = null
-    let vImgFdLimit = getOptReader('w-md2html WMd2html', opt).strict('imgFdLimit', null, (s) => isestr(s) &amp;&amp; s.trim() !== '', 'a non-empty string')
+    let vImgFdLimit = rd.strict('imgFdLimit', null, (s) => isestr(s) &amp;&amp; s.trim() !== '', 'a non-empty string')
     if (vImgFdLimit !== null) {
         imgFdLimit = path.resolve(vImgFdLimit)
     }
+
+    //linkBlank
+    let linkBlank = rd('linkBlank', true, isbol, 'a boolean', 'true')
+
+    //tableHorizontalAlignmentCenter
+    let tableHorizontalAlignmentCenter = rd('tableHorizontalAlignmentCenter', true, isbol, 'a boolean', 'true')
 
     //check
     if (!fsIsFile(fpIn)) {
@@ -253,8 +263,8 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
     let fdIn = getPathParent(fpIn)
 
     //htmlTemp
-    let htmlTemp = get(opt, 'htmlTemp', null)
-    if (!isestr(htmlTemp)) {
+    let htmlTemp = rd('htmlTemp', null, isestr, 'a non-empty string', 'the built-in template')
+    if (htmlTemp === null) {
         htmlTemp = `
 &lt;!DOCTYPE html>
 &lt;html>
@@ -274,13 +284,10 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
     }
 
     //imgConvertToBase64
-    let imgConvertToBase64 = get(opt, 'imgConvertToBase64', null)
-    if (!isbol(imgConvertToBase64)) {
-        imgConvertToBase64 = true
-    }
+    let imgConvertToBase64 = rd('imgConvertToBase64', true, isbol, 'a boolean', 'true')
 
     //funProcFpOut
-    let funProcFpOut = get(opt, 'funProcFpOut')
+    let funProcFpOut = rd('funProcFpOut', null, isfun, 'a function', 'none')
 
     let getPretitle = (md) => {
         let s = split(md, '\n')
@@ -729,8 +736,8 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
     //     textAlignH6 = 'left'
     // }
 
-    //title
-    let title = getFileTrueName(fpIn)
+    //title, 來源檔名(不含副檔名)經HTML逸出(&amp; &lt; > " ' 與`轉為數字字元參照, 任何解碼器皆認得; 其餘字元含中文原樣保留), 使檔名不能成為標籤或屬性, &amp;lt;等字面亦不被解碼
+    let title = htmlEncode(getFileTrueName(fpIn), { onlySymbols: true })
     // console.log('title', title)
 
     //md
@@ -768,13 +775,29 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
     }
 
     //md2html (linkBlank/tableHorizontalAlignmentCenter及for=br/for=tab/display:none等DOM後處理皆於md2html內執行)
-    let rh = await md2html(md, {
-        ...opt,
+    let optMd = {
         linkBlank,
         tableHorizontalAlignmentCenter,
         funWalkTokens: walkTokens,
         mergeStyle: true,
+    }
+    each(keysToMd2html, (key) => {
+        let v = rd.read(key)
+        if (v !== undefined) {
+            optMd[key] = v
+        }
+        else if (rd.status(key) === 'unreadable') {
+            //讀取拋錯之鍵(K3視為未給): 轉一個讀取即拋錯之存取器, 使md2html亦視為讀取拋錯並於opt.debug時提示(各鍵之格式描述在md2html, 此處不重複)
+            Object.defineProperty(optMd, key, {
+                get() {
+                    throw new Error('unreadable')
+                },
+                enumerable: true,
+                configurable: true
+            })
+        }
     })
+    let rh = await md2html(md, optMd)
 
     //mdh
     let mdh = get(rh, 'html', '')
@@ -820,15 +843,34 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
         h = h.replaceAll(`&lt;li>`, `&lt;li style="margin:7px 0;">`)
     }
 
-    //圖表編號與模板符號取代後仍對不上任何圖表名之{…}會原樣殘留於輸出, 輸出警告並列出, 不中斷轉換
+    //圖表編號與模板符號取代後仍對不上任何圖表名之{…}會原樣殘留於輸出, 輸出警告, 不中斷轉換
+    //  警告所列之{…}為md原文, 預設只輸出筆數(經console.log一行); opt.funLog為函數時改交funLog(msg, { fn, reason, names }), 原文只在names(交給使用端自己之出口), 不再輸出至console
+    //  funLog之拋錯與回傳之rejection皆忽略(不中斷轉換); 非函數視為未給
+    let warn = (msg, info) => {
+        let funLog = rd.read('funLog')
+        if (!isfun(funLog)) {
+            console.log(msg)
+            return
+        }
+        try {
+            let r = funLog(msg, { fn: 'w-md2html WMd2html', ...info })
+            if (r !== null &amp;&amp; r !== undefined &amp;&amp; typeof r.then === 'function') {
+                //Promise或thenable(含自設Symbol.toStringTag而ispm判不出之Promise)皆掛上忽略之拒絕處理
+                r.then(null, () => {})
+            }
+        }
+        catch (err) {
+            //funLog拋錯忽略
+        }
+    }
     try {
         let ms = await getUnresolvedRefs(h)
         if (size(ms) > 0) {
-            console.log(`warning: ${size(ms)} reference(s) match no figure/table name: ${join(ms, ', ')}`)
+            warn(`warning: ${size(ms)} reference(s) match no figure/table name`, { reason: 'unresolved', names: ms })
         }
     }
     catch (err) {
-        console.log(err)
+        warn('warning: failed to check unresolved references', { reason: 'failed', err })
     }
 
     //限定圖片來源(imgFdLimit), 於缺圖檢查與讀取任何圖檔之前
@@ -873,7 +915,7 @@ export default WMd2html
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Fri Dec 11 2026 20:25:54 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sat Dec 12 2026 09:01:23 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
