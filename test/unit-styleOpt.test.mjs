@@ -76,7 +76,8 @@ describe('unit-styleOpt 樣式類選項值之格式', function() {
 
     //合格值(正向對照): 原樣寫入
     let colors = ['#333', '#FFF8', '#a1b2c3', '#a1b2c3d4', 'rgb(1, 2, 3)', 'rgba(0,0,0,.5)', 'hsl(120, 50%, 50%)', 'HSLA(0,0%,0%,0.3)', 'red', 'transparent', 'currentColor', 'red !important', 'red!important', ' #333 ']
-    let fonts = [['標楷體', 'Times New Roman', 'Microsoft JhengHei', 'sans-serif'], ['-apple-system', 'DFKai-SB', 'Noto_Sans', 'メイリオ'], ['a, b', `'x'`, '"y"', ''], ['Source Sans 3', 'Cafe\u{0301} Sans', 'नोटो सैन्स', 'Aa\tBb', 'A\u{3000}B'], ['Arial']]
+    //(已帶引號之項目照原樣不再包引號, 見 unit-styleOptNum)
+    let fonts = [['標楷體', 'Times New Roman', 'Microsoft JhengHei', 'sans-serif'], ['-apple-system', 'DFKai-SB', 'Noto_Sans', 'メイリオ'], ['a, b', ''], ['Source Sans 3', 'Cafe\u{0301} Sans', 'नोटो सैन्स', 'Aa\tBb', 'A\u{3000}B'], ['Arial']]
     let units = ['px', 'pt', 'PT', 'pc', 'in', 'cm', 'mm', 'Q', 'em', 'rem', 'ex', 'rex', 'ch', 'rch', 'cap', 'rcap', 'ic', 'ric', 'lh', 'rlh', 'vw', 'vh', 'vi', 'vb', 'vmin', 'vmax', 'svh', 'lvw', 'dvmin', 'cqw', 'cqmax', '%']
     let scales = [1.5, '1.5', 0, '2', 10, ' 3 ', '0x10']
     let sizes = ['12pt', '14', '.5em', '1.5rem', '1e1px', '1E+1px', '100%', 'large', 'Large', 'xx-small', 'x-small', 'small', 'medium', 'x-large', 'xx-large', 'xxx-large', 'smaller', 'larger', 'math', 'inherit', 'initial', 'unset', 'revert', 'revert-layer', '12pt !important', '+2px', ' 9pt ', '0']
@@ -228,7 +229,8 @@ describe('unit-styleOpt 樣式類選項值之格式', function() {
             for (let key of sizeKeys) {
                 await rej(key, ['12 pt', '-1pt', 'calc(1pt)', 'var(--a)', '12pt;', '12px}', '1e', '.', '12.', '12ptx', '12pt 12pt', 'x-largex', 'xxxx-large', 'xxx-small', 'bold', '!important', '12pt!importantx', ''])
             }
-            await rej('fontSizeDef', [12, true, ['12pt'], { toString: () => '12pt' }, Object('12pt')])
+            //(原始數字為有效有限正數時照 JSDoc 收下, 見 unit-styleOptNum; 其餘型別仍取預設)
+            await rej('fontSizeDef', [true, ['12pt'], { toString: () => '12pt' }, Object('12pt')])
         })
 
         it('對齊', async function() {

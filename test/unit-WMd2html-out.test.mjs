@@ -1,0 +1,299 @@
+import assert from 'assert'
+import fs from 'fs'
+import path from 'path'
+import { JSDOM } from 'jsdom'
+import WMd2html from '../src/WMd2html.mjs'
+
+
+//WMd2html 之輸出面兩項補正(mh1090), 規格:
+//  ② <title> 取自來源檔名(不含副檔名), 寫入模板前依HTML逸出(& < > " ' 皆轉為字元參照), 使檔名不能成為標籤或屬性、&lt;等字面不被解碼;
+//     不含上列字元之檔名(含中文、空白)輸出與修前逐字相同
+//  ⑥ 圖表編號後仍對不上之 {…} 警告(內含md原文): 預設只輸出筆數(不含原文), 經 console.log 一行(同修前之出口);
+//     opt.funLog 為函數時改交 funLog(msg, { fn, reason, names }): msg 同預設之筆數訊息, 原文(names)只在第二參數;
+//     給了funLog則不再輸出至console; funLog拋錯或回傳之rejection皆忽略, 不中斷轉換; funLog非函數視為未給; 無未解析引用則皆不輸出
+describe('unit-WMd2html-out 標題逸出與警告輸出', function() {
+
+    let fdBase = path.resolve('./test/_tmp/unit-WMd2html-out')
+
+    before(function() {
+        fs.mkdirSync(fdBase, { recursive: true })
+    })
+
+    after(function() {
+        fs.rmSync(fdBase, { recursive: true, force: true })
+    })
+
+    //轉換md並回傳輸出html; 檔名name可含Windows不允許之字元(<, >, ", |, :, *, ?):
+    //  先嘗試建真檔, 建不出(Windows)者另建一個安全檔名之檔, 並以 fs.lstatSync 與 fs.readFileSync 之替身只對該路徑改讀安全檔(轉換後還原)
+    let seq = 0
+    let convName = async (name, opt = {}) => {
+        seq++
+        let fp = path.join(fdBase, `${name}.md`)
+        let fpOut = path.join(fdBase, `out${seq}.html`)
+        let fpSafe = path.join(fdBase, `safe${seq}.md`)
+        let md = '本文\n'
+        let real = true
+        try {
+            fs.writeFileSync(fp, md, 'utf8')
+        }
+        catch (err) {
+            real = false
+            fs.writeFileSync(fpSafe, md, 'utf8')
+        }
+        let lstOri = fs.lstatSync
+        let rdOri = fs.readFileSync
+        if (!real) {
+            fs.lstatSync = (p, ...a) => lstOri.call(fs, String(p) === fp ? fpSafe : p, ...a)
+            fs.readFileSync = (p, ...a) => rdOri.call(fs, String(p) === fp ? fpSafe : p, ...a)
+        }
+        try {
+            await WMd2html(fp, fpOut, opt)
+        }
+        finally {
+            fs.lstatSync = lstOri
+            fs.readFileSync = rdOri
+        }
+        let h = fs.readFileSync(fpOut, 'utf8')
+        return { h, real }
+    }
+
+    describe('② title 逸出', function() {
+
+        //含HTML特殊字元之檔名(不含路徑分隔字元: / 與 \ 不可為檔名)
+        let names = [
+            'a&b',
+            'a&amp;b',
+            'Q&lt;A',
+            '&#60;x&#x3C;',
+            `a'b`,
+            'a<b>c',
+            'a"b',
+            'a`b',
+            '<img src=x onerror=alert(1)>',
+            'x" onmouseover="alert(1)',
+            `x' onmouseover='alert(1)`,
+        ]
+
+        let titleOf = (h) => new JSDOM(h).window.document.title
+
+        //title元素之原始內文
+        let rawTitle = (h) => {
+            let m = h.match(/<title>([\s\S]*?)<\/title>/)
+            assert.ok(m, 'title element')
+            return m[1]
+        }
+
+        for (let name of names) {
+
+            it(`預設模板: 檔名 ${JSON.stringify(name)} 之標題字面不變, 原始內文不含 < > " ' 與裸之 &`, async function() {
+                let { h } = await convName(name)
+                let doc = new JSDOM(h).window.document
+                assert.strict.equal(doc.title, name)
+                assert.strict.equal(doc.querySelectorAll('title').length, 1)
+                let raw = rawTitle(h)
+                assert.strict.equal(/[<>"']/.test(raw), false, raw)
+                assert.strict.equal(/&(?![#A-Za-z0-9]+;)/.test(raw), false, raw)
+            })
+
+            it(`自訂模板(雙引號與單引號屬性): 檔名 ${JSON.stringify(name)} 不能跳出屬性`, async function() {
+                for (let q of ['"', `'`]) {
+                    let htmlTemp = `<!DOCTYPE html><html><head><meta name=${q}t${q} content=${q}{title}${q}></head><body>{html}</body></html>`
+                    let { h } = await convName(name, { htmlTemp })
+                    let meta = new JSDOM(h).window.document.querySelector('meta[name="t"]')
+                    assert.ok(meta, 'meta')
+                    assert.strict.equal(meta.getAttribute('content'), name)
+                    assert.strict.deepEqual(meta.getAttributeNames().sort(), ['content', 'name'])
+                }
+            })
+
+        }
+
+        it('不含特殊字元之檔名: 輸出之title逐字不變(含中文與空白不轉為字元參照)', async function() {
+            for (let name of ['report', '中文 報告 1', 'a-b_c 2', 'Ünï 日本語']) {
+                let { h } = await convName(name)
+                assert.strict.equal(rawTitle(h), name)
+                assert.strict.equal(titleOf(h), name)
+                assert.strict.equal(h.includes(`<title>${name}</title>`), true)
+            }
+        })
+
+        it('Windows不允許之字元以替身注入檔名時亦成立(Windows走替身, 其他系統建真檔)', async function() {
+            let r = await convName('p<q>"r')
+            assert.strict.equal(r.real, process.platform !== 'win32')
+            assert.strict.equal(new JSDOM(r.h).window.document.title, 'p<q>"r')
+            assert.strict.equal(/[<>"']/.test(rawTitle(r.h)), false, rawTitle(r.h))
+        })
+
+    })
+
+    describe('⑥ 未解析引用警告之輸出', function() {
+
+        let mdRef = '本文{秘密名稱甲}與{秘密名稱乙}\n'
+        let safeMsg = 'warning: 2 reference(s) match no figure/table name'
+        let methods = ['log', 'warn', 'info', 'error', 'debug']
+
+        //轉換並擷取全部console輸出([方法, 文字]); 同時收集unhandledRejection
+        let conv = async (name, md, opt = {}) => {
+            let fpIn = path.join(fdBase, `${name}.md`)
+            let fpOut = path.join(fdBase, `${name}.html`)
+            fs.writeFileSync(fpIn, md, 'utf8')
+            let logs = []
+            let ori = {}
+            for (let m of methods) {
+                ori[m] = console[m]
+                console[m] = (...args) => {
+                    logs.push([m, args.map(String).join(' ')])
+                }
+            }
+            let unhandled = []
+            let onUn = (r) => {
+                unhandled.push(String(r))
+            }
+            process.on('unhandledRejection', onUn)
+            let ret = null
+            try {
+                ret = await WMd2html(fpIn, fpOut, opt)
+                await new Promise((resolve) => setImmediate(resolve))
+                await new Promise((resolve) => setImmediate(resolve))
+            }
+            finally {
+                for (let m of methods) {
+                    console[m] = ori[m]
+                }
+                process.off('unhandledRejection', onUn)
+            }
+            return { ret, logs, unhandled: [...new Set(unhandled)], h: fs.readFileSync(fpOut, 'utf8') }
+        }
+
+        it('預設(未給funLog): 只輸出筆數一行, 不含md原文', async function() {
+            let { ret, logs } = await conv('def', mdRef)
+            assert.strict.equal(ret, 'ok')
+            assert.strict.deepEqual(logs, [['log', safeMsg]])
+            let all = logs.map((v) => v[1]).join('\n')
+            assert.strict.equal(/秘密|[{}]/.test(all), false, all)
+        })
+
+        it('opt.debug為true、未給funLog: 亦只輸出筆數(不含原文)', async function() {
+            let { logs } = await conv('defdbg', mdRef, { debug: true })
+            assert.strict.deepEqual(logs, [['log', safeMsg]])
+        })
+
+        it('給funLog(函數): 交funLog, msg同預設之筆數訊息, 原文只在第二參數names; 不輸出至console', async function() {
+            for (let extra of [{}, { debug: true }, { debug: 'true' }]) {
+                let calls = []
+                let { ret, logs } = await conv('fl', mdRef, { ...extra, funLog: (msg, info) => calls.push([msg, info]) })
+                assert.strict.equal(ret, 'ok')
+                assert.strict.deepEqual(logs, [])
+                assert.strict.equal(calls.length, 1)
+                assert.strict.equal(calls[0][0], safeMsg)
+                assert.strict.deepEqual(calls[0][1], { fn: 'w-md2html WMd2html', reason: 'unresolved', names: ['{秘密名稱甲}', '{秘密名稱乙}'] })
+            }
+        })
+
+        it('輸出html不受警告方式影響(同預設)', async function() {
+            let a = await conv('o1', mdRef)
+            let b = await conv('o1', mdRef, { funLog: () => {} })
+            assert.strict.equal(a.h, b.h)
+            assert.strict.equal(a.h.includes('{秘密名稱甲}'), true)
+        })
+
+        it('funLog拋錯或回傳rejection: 忽略, 轉換不中斷, 無未處理之rejection', async function() {
+            let n = 0
+            let funThrow = () => {
+                n++
+                throw new Error('boom-secret')
+            }
+            let funReject = () => {
+                n++
+                return Promise.reject(new Error('boom-secret'))
+            }
+            let r1 = await conv('thr', mdRef, { funLog: funThrow })
+            assert.strict.equal(r1.ret, 'ok')
+            assert.strict.deepEqual(r1.logs, [])
+            assert.strict.equal(n, 1)
+            let r2 = await conv('rej', mdRef, { funLog: funReject })
+            assert.strict.equal(r2.ret, 'ok')
+            assert.strict.deepEqual(r2.logs, [])
+            assert.strict.equal(n, 2)
+            assert.strict.deepEqual(r2.unhandled, [])
+        })
+
+        it('funLog回傳自設Symbol.toStringTag之rejected Promise、或then拋錯之thenable: 忽略, 無未處理之rejection(外審#5)', async function() {
+            let funFake = () => {
+                let p = Promise.reject(new Error('boom-secret'))
+                Object.defineProperty(p, Symbol.toStringTag, { value: 'NotAPromise' })
+                return p
+            }
+            //前提: 此類Promise之toString標籤已非Promise(以標籤判斷是否為Promise者認不出), 否則本案無鑑別力
+            let sample = Object.defineProperty(Promise.resolve(), Symbol.toStringTag, { value: 'NotAPromise' })
+            assert.strict.equal(Object.prototype.toString.call(sample), '[object NotAPromise]')
+            let r1 = await conv('rejfake', mdRef, { funLog: funFake })
+            assert.strict.equal(r1.ret, 'ok')
+            assert.strict.deepEqual(r1.logs, [])
+            assert.strict.deepEqual(r1.unhandled, [])
+            let funThen = () => ({
+                then() {
+                    throw new Error('boom-secret')
+                }
+            })
+            let r2 = await conv('thenthr', mdRef, { funLog: funThen })
+            assert.strict.equal(r2.ret, 'ok')
+            assert.strict.deepEqual(r2.logs, [])
+            assert.strict.deepEqual(r2.unhandled, [])
+        })
+
+        it('funLog非函數: 視為未給, 輸出預設之筆數一行', async function() {
+            for (let v of ['x', 5, {}, [], true, null, undefined]) {
+                let { logs } = await conv('nf', mdRef, { funLog: v })
+                assert.strict.deepEqual(logs, [['log', safeMsg]], String(typeof v))
+            }
+        })
+
+        it('無未解析引用: funLog不呼叫、console無輸出', async function() {
+            let calls = []
+            let { logs } = await conv('none', '本文\n', { debug: true, funLog: (...a) => calls.push(a) })
+            assert.strict.deepEqual(calls, [])
+            assert.strict.deepEqual(logs, [])
+            let r2 = await conv('none2', '本文\n')
+            assert.strict.deepEqual(r2.logs, [])
+        })
+
+        it('檢查本身失敗(以替身使String.prototype.match對掃描式拋錯): 轉換不中斷, 預設只輸出固定詞彙, 錯誤交funLog', async function() {
+            let matchOri = String.prototype.match
+            let isTarget = (re) => re instanceof RegExp && re.source.startsWith('\\{[^{}\\n]*')
+            let hits = 0
+            // eslint-disable-next-line no-extend-native
+            String.prototype.match = function(re) {
+                if (isTarget(re)) {
+                    hits++
+                    throw new Error('boom-secret {秘密名稱甲}')
+                }
+                return matchOri.apply(this, arguments)
+            }
+            let r1 = null
+            let r2 = null
+            let calls = []
+            try {
+                r1 = await conv('chk1', mdRef)
+                r2 = await conv('chk2', mdRef, { funLog: (msg, info) => calls.push([msg, info]) })
+            }
+            finally {
+                // eslint-disable-next-line no-extend-native
+                String.prototype.match = matchOri
+            }
+            assert.strict.equal(hits, 2)
+            assert.strict.equal(r1.ret, 'ok')
+            assert.strict.deepEqual(r1.logs, [['log', 'warning: failed to check unresolved references']])
+            assert.strict.equal(r2.ret, 'ok')
+            assert.strict.deepEqual(r2.logs, [])
+            assert.strict.equal(calls.length, 1)
+            assert.strict.equal(calls[0][0], 'warning: failed to check unresolved references')
+            assert.strict.equal(calls[0][1].fn, 'w-md2html WMd2html')
+            assert.strict.equal(calls[0][1].reason, 'failed')
+            assert.strict.equal(calls[0][1].err instanceof Error, true)
+            assert.strict.equal(calls[0][1].err.message.includes('boom-secret'), true)
+        })
+
+    })
+
+})

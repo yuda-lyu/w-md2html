@@ -34,6 +34,16 @@ To view some examples for more understanding, visit examples:
 
 ## Upgrade Notes
 
+### Breaking changes after 1.1.80：字型大小數字、`<title>` 逸出、字型族引號、`opt` 之讀取與警告輸出
+
+**行為變更**（`md2html`／`WMd2html`）。未給下列相關選項者，產出之 HTML（含 `styleDef`）除第 2 項（檔名含特殊字元者）外逐字不變；第 5 項為診斷訊息（console 或 `funLog`），不屬輸出。
+
+1. **字型大小選項收數字**：`fontSizeDef`、`fontSizeH1`～`fontSizeH6`、`fontSizeP`、`fontSizeTab`、`fontSizeCode` 之 JSDoc 一向載明 `Number|String`，實際上 Number 型別被忽略（`fontSizeH1: 30` 得 `20pt`）。現收有效有限正數 `n`，寫入 `n × fontSizeScale` 接 `fontSizeUnit`（同預設之算式，基數換成所給數字）：`fontSizeH1: 30` 得 `30pt`；配 `fontSizeScale: 2`、`fontSizeUnit: 'px'` 得 `60px`。`0`、負數、`NaN`、`Infinity`、與 `fontSizeScale` 之積非有限、包裝物件與 `bigint` 仍改用預設（`opt.debug:true` 時提示）。字串寫法不變（照用，不乘倍率）。**影響**：過去給了數字而被忽略（輸出為預設字級）者，輸出之字級改變。
+2. **`WMd2html` 之 `<title>` 依 HTML 逸出**：`{title}` 取自來源檔名（不含副檔名），過去未逸出即寫入模板，檔名含 `&`、`<`、`>`、`"`、`'` 時標題字面被解碼或改變（如檔名 `Q&lt;A` 顯示為 `Q<A`），自訂模板把 `{title}` 放入屬性值時檔名可跳出屬性。現將 `&`、`<`、`>`、`"`、`'` 與 `` ` `` 轉為數字字元參照（如 `&` 為 `&#x26;`），其餘字元（含中文、空白）原樣。**影響**：檔名含上列字元者，`<title>` 之原始字串改變（瀏覽器顯示之標題為檔名字面）；不含者逐字不變。
+3. **`fontFamilies` 已帶引號之項目不再重複包引號**：過去每項一律外包單引號，`'Times New Roman'` 成 `''Times New Roman''`（無效之 CSS 宣告，瀏覽器丟棄整條 `font-family`）。現只有「整項是一個完整之引號字串，或以逗號分隔之多個完整引號字串與不含引號之名稱」者（如 `'Times New Roman'`、`"Microsoft JhengHei"`、`'a', 'b'`、`Arial, 'Times New Roman'`）照原樣輸出；不含引號之項目外包單引號（同過去）；引號只包住項內一部分者（如 `Arial "Foo"`、`"A" B`、`'a' b`）亦照過去外包單引號，輸出同過去。引號須成對之格式限制不變。
+4. **`opt` 只讀自有屬性**：`md2html` 過去以 lodash `get` 讀 `opt`（含原型鏈上之鍵；存取器拋錯與已撤銷之 Proxy 使轉換拋錯）。現與 `WMd2html` 同以 wsemi `getOptReader` 讀取：`opt` 須為一般物件（原型為 `Object.prototype` 或 `null`），只讀自有屬性、每鍵只取一次，原型鏈上之鍵不讀；存取器拋錯之鍵視為未給；`md2html` 之 `opt` 給了而非一般物件（陣列、函數、類別實例、原始值、已撤銷之 Proxy）時各鍵視為未給（不 reject；`WMd2html` 仍依 `imgFdLimit` 之規定 reject）。`opt.debug:true` 時，`linkBlank`、`tableHorizontalAlignmentCenter`、`mergeStyle`、`funWalkTokens`（`WMd2html` 為 `htmlTemp`、`imgConvertToBase64`、`funProcFpOut`）給了而非預期型別、或讀取拋錯時亦提示（不含值）。`WMd2html` 轉給 `md2html` 之樣式鍵改為逐鍵轉給（不再展開整份 `opt`；不可列舉之自有屬性亦轉給，讀取拋錯之鍵以拋錯之存取器轉給，使 `md2html` 之 `opt.debug` 提示可見）。**影響**：以類別實例、帶原型之物件或原型鏈上之鍵給 `opt` 呼叫 `md2html` 者，原被讀到之鍵現視為未給。
+5. **對不上圖表名之 `{…}` 警告不再印出 md 原文，改經 `opt.funLog`**：過去 `WMd2html` 以 `console.log` 輸出 `warning: N reference(s) match no figure/table name: {a}, {b}`（含 md 原文，不受 `funLog` 控制）。現預設只輸出 `warning: N reference(s) match no figure/table name`（不含原文，仍為 `console.log` 一行）；`opt.funLog` 為函數時改交 `funLog(msg, { fn: 'w-md2html WMd2html', reason: 'unresolved', names })`（`names` 為所列之 `{…}` 陣列，依輸出內首次出現順序；`msg` 同預設之筆數訊息；不須 `opt.debug`），此時不再輸出至 console；`funLog` 之拋錯與回傳之 rejection 皆忽略，非函數視為未給。檢查本身失敗時（過去為 `console.log(err)`）改為 `warning: failed to check unresolved references`（`funLog` 之第二參數為 `{ fn, reason: 'failed', err }`）。**影響**：依賴 console 輸出之原文者，改由 `funLog` 之 `names` 取得。
+
 ### Behavior change after 1.1.79：樣式類選項值須合於格式，否則改用預設
 
 `md2html` 與 `WMd2html` 之樣式類選項值會寫入 `<style>`（`mergeStyle:false` 時為 `styleDef`）或圖片之 `style` 屬性。過去原樣寫入，不合 CSS 之值可使輸出之結構改變（`opt.imgFdLimit` 之限定亦因此可被繞過）；現各鍵須合於下表格式。
@@ -45,10 +55,10 @@ To view some examples for more understanding, visit examples:
 | 鍵 | 格式 | 不合格式時 |
 | --- | --- | --- |
 | `tableBorderColor` | `#` 加 3、4、6 或 8 位十六進位；`rgb()`、`rgba()`、`hsl()`、`hsla()`（括號內僅數字、逗號、小數點、`%`、空白）；僅英文字母之色名 | `#666` |
-| `fontFamilies` | 非空陣列，各項僅含 Unicode 字母與數字、空白（含 tab 與全形空白，不含換行）、`-`、`_`、`,` 與成對之單或雙引號 | 內建字型清單（任一項不合則整個列表） |
+| `fontFamilies` | 非空陣列，各項僅含 Unicode 字母與數字、空白（含 tab 與全形空白，不含換行）、`-`、`_`、`,` 與成對之單或雙引號；不含引號之項目寫入時外包單引號，整項即完整引號字串（或以逗號分隔之多個）之項目（如 `'Times New Roman'`）照原樣，引號只包住一部分者仍外包單引號（after 1.1.80） | 內建字型清單（任一項不合則整個列表） |
 | `fontSizeUnit` | CSS 長度單位或 `%` | `pt` |
 | `fontSizeScale` | 大於等於 0 之有限數字（含數字字串） | `1` |
-| `fontSizeDef`、`fontSizeH1`～`fontSizeH6`、`fontSizeP`、`fontSizeTab`、`fontSizeCode` | 字串：數字（可帶 CSS 長度單位或 `%`）或字型大小關鍵字（如 `small`、`x-large`、`inherit`）；Number 型別不採用 | 各鍵基數 × `fontSizeScale`，接 `fontSizeUnit` |
+| `fontSizeDef`、`fontSizeH1`～`fontSizeH6`、`fontSizeP`、`fontSizeTab`、`fontSizeCode` | 數字：有效有限正數 `n`，寫入 `n × fontSizeScale` 接 `fontSizeUnit`（與 `fontSizeScale` 之積須為有限數；after 1.1.80，過去 Number 型別被忽略）；字串：數字（可帶 CSS 長度單位或 `%`）或字型大小關鍵字（如 `small`、`x-large`、`inherit`），照用、不乘倍率 | 各鍵基數 × `fontSizeScale`，接 `fontSizeUnit` |
 | `textAlignH1`～`textAlignH6` | `left`、`right`、`center`、`justify`、`justify-all`、`start`、`end`、`match-parent`、`inherit`、`initial`、`unset`、`revert`、`revert-layer` | `left` |
 | `imgWidthMax` | 大於等於 0 之數字（含數字字串，單位 px）；數字加 CSS 長度單位或 `%` 之字串；`none`、`max-content`、`min-content`、`fit-content`、`stretch`、`inherit`、`initial`、`unset`、`revert`、`revert-layer` | 不設 `max-width` |
 
@@ -118,7 +128,7 @@ To view some examples for more understanding, visit examples:
 
 **行為變更**（`WMd2html`，兩處）。
 - **圖題與 `<img>` 同一行時圖表名之取法**：過去單行寫法之圖表名會被併入 `<img>` 轉成之文字（如 `[pics/a.png]`），與內文之 `{圖名}` 對不上，引用靜默不取代、原樣留在輸出；本版起取名前先移除同一行中有 `src`（值非空）之 `<img>`（屬性值可含 `>`；包在 `<a href>` 內者連同變空的連結一併移除），單行與多行寫法得到相同之圖表名與編號，引用皆取代。沒有 `src`（含 `src` 為空）之 `<img>` 維持過去行為（其 `alt` 視為文字）；不含有 `src` 之 `<img>` 的行，取名與過去逐字相同。若「圖n」只出現在被移除之 `<img>` 的屬性內（例如 `<img alt="圖n" src="…">`），該行不視為圖題、不登記圖表名（仍佔用編號，同過去）。
-- **轉換後輸出中仍殘留對不上任何圖表名之 `{…}` 時輸出警告**：以 `console.log` 輸出一行 `warning: N reference(s) match no figure/table name: {a}, {b}`（重複者只列一次、依輸出內首次出現順序），轉換照常完成，回傳值仍為 `'ok'`、輸出檔照常寫出，不增加選項。判準是「輸出的可見文字中仍有 `{…}`」：程式碼區塊與行內程式碼（輸出為 `<pre>`、`<code>`）、數學式內之大括號不檢查；模板符號 `{title}`（隨後會被換成檔名）不列；連結 title、圖片 alt 等屬性值不是可見文字不檢查；以反斜線逸出之 `\{x\}` 在輸出中是可見文字，會列出；被 Markdown 修飾字元包住者（`{**x**}`）列其可見文字（`{x}`）；跨行（含跨段落、跨區塊、跨行內碼）之大括號不檢查，巢狀大括號列最內層；以 HTML 元素種類判定區塊邊界，不依 CSS 實際顯示（如 `display:inline` 之 `div`）。
+- **轉換後輸出中仍殘留對不上任何圖表名之 `{…}` 時輸出警告**：預設以 `console.log` 輸出一行 `warning: N reference(s) match no figure/table name`（after 1.1.80 起只含筆數、不含 md 原文；1.1.80 以前該行尾端附 `: {a}, {b}`；原文〔重複者只列一次、依輸出內首次出現順序〕改由 `opt.funLog` 之 `names` 取得，見該節），轉換照常完成，回傳值仍為 `'ok'`、輸出檔照常寫出，不增加選項。判準是「輸出的可見文字中仍有 `{…}`」：程式碼區塊與行內程式碼（輸出為 `<pre>`、`<code>`）、數學式內之大括號不檢查；模板符號 `{title}`（隨後會被換成檔名）不列；連結 title、圖片 alt 等屬性值不是可見文字不檢查；以反斜線逸出之 `\{x\}` 在輸出中是可見文字，會列出；被 Markdown 修飾字元包住者（`{**x**}`）列其可見文字（`{x}`）；跨行（含跨段落、跨區塊、跨行內碼）之大括號不檢查，巢狀大括號列最內層；以 HTML 元素種類判定區塊邊界，不依 CSS 實際顯示（如 `display:inline` 之 `div`）。
 - **影響與遷移**：多行寫法之輸出不變。單行寫法過去殘留於輸出之 `{圖名}` 自此被取代為圖號；若您依賴「輸出中仍有 `{…}`」做檢查，請改依警告。正文中本就含大括號者（例如以 `{n}` 說明語法而未用反引號包住）會多一行警告，不影響輸出，可改用行內程式碼 `` `{n}` `` 避免。已知限制（與本版前相同）：以 Markdown 修飾字元包住整個圖題（`**圖n 名**`）、圖題後同行另有區塊文字、圖題後同行之 Markdown 圖片語法或連結、圖題文字本身包在連結內（圖表名會帶 `[連結位址]`）、`<img>` 標籤之屬性跨多行，其文字仍會併入圖表名（對不上時由警告列出），請改以 HTML 寫圖題並將 `<img>` 寫在同一行內；同一行寫兩個以上 `<img src="…">` 仍會於轉 Base64 時丟錯（`size(s)!==2`），請將圖片分行。
 
 ## Figure and Table Numbering
@@ -128,7 +138,7 @@ To view some examples for more understanding, visit examples:
 - 圖題、表題以「圖n」「表n」開頭（可包在 `<div>` 等標籤內），依出現順序編為「圖1」「圖2」…、「表1」「表2」…（圖、表各自獨立計數）。
 - 圖表名＝「圖n」「表n」之後之文字（去頭尾空白）；內文以 `{圖表名}` 引用，轉換時取代為對應編號（含前向引用與重複引用）。
 - 圖片與圖題可寫在同一行或分多行，兩種寫法得到相同之圖表名與編號。
-- 轉換後輸出之可見文字中仍對不上任何圖表名之 `{…}`（程式碼區塊、行內程式碼、數學式除外）會以 `console.log` 輸出警告並列出該字串，轉換不中斷，回傳值不變。
+- 轉換後輸出之可見文字中仍對不上任何圖表名之 `{…}`（程式碼區塊、行內程式碼、數學式除外）會輸出警告 `warning: N reference(s) match no figure/table name`（預設為 `console.log` 一行，不含原文；該字串只由 `opt.funLog` 之第二參數 `names` 取得，見 Breaking changes after 1.1.80），轉換不中斷，回傳值不變。
 
 ```alias
 單行之架構如{單行圖}所示，多行之架構如{多行圖}所示。

@@ -1,4 +1,3 @@
-import get from 'lodash-es/get.js'
 import each from 'lodash-es/each.js'
 import map from 'lodash-es/map.js'
 import join from 'lodash-es/join.js'
@@ -257,23 +256,23 @@ let mergeCellsV = (tab, kpCol, cols, keep, doc) => {
  * 樣式類選項(opt.tableBorderColor至opt.imgWidthMax)之值寫入styleDef或圖片之style屬性：給了而不合各鍵所列格式者改用預設(不reject)，undefined與null視為未給。下列之空白(fontFamilies除外)僅指tab、換行(LF、FF、CR)與半形空格；顏色、字型大小、對齊與最大寬度之字串可加!important
  *
  * @param {String} md 輸入Markdown字串
- * @param {Object} [opt={}] 輸入設定物件，預設{}
+ * @param {Object} [opt={}] 輸入設定物件，預設{}。須為一般物件(原型為Object.prototype或null)，只讀其自有屬性，不讀原型鏈上之鍵；給了而非一般物件(陣列、函數、類別實例、原始值等)時各鍵皆視為未給(不reject)
  * @param {Boolean} [opt.linkBlank=false] 輸入連結是否為另開新頁布林值，預設false
  * @param {Boolean} [opt.tableHorizontalAlignmentCenter=false] 輸入表格是否水平置中布林值，預設false
  * @param {String} [opt.tableBorderColor='#666'] 輸入表格邊框顏色 (CSS color)。格式：'#'加3、4、6或8位十六進位；rgb()、rgba()、hsl()、hsla()且括號內只含數字、逗號、小數點、%與空白；或只含英文字母之具名色字
- * @param {string[]} [opt.fontFamilies=['Microsoft JhengHei','Avenir','Helvetica','Arial','sans-serif']] 輸入內文字型優先順序列表。格式：非空陣列，各項為只含Unicode字母數字、空白(tab與Unicode空白分隔字元，不含換行)、'-'、'_'、','與成對之單或雙引號之字串；任一項不合則整個列表改用預設
+ * @param {string[]} [opt.fontFamilies=['Microsoft JhengHei','Avenir','Helvetica','Arial','sans-serif']] 輸入內文字型優先順序列表。格式：非空陣列，各項為只含Unicode字母數字、空白(tab與Unicode空白分隔字元，不含換行)、'-'、'_'、','與成對之單或雙引號之字串；任一項不合則整個列表改用預設。寫入時不含引號之項目外包單引號，整項即完整引號字串(或以逗號分隔之多個完整引號字串與不含引號之名稱)之項目(如"'Times New Roman'")照原樣不再重複包引號，引號只包住項內一部分者(如'Arial "Foo"')仍外包單引號
  * @param {String} [opt.fontSizeUnit='pt'] 輸入字型大小單位字串，可使用例如'pt'、'px'等，預設'pt'。格式：CSS長度單位(px、pt、pc、in、cm、mm、q、em、rem、ex、ch、cap、ic、lh、vw與vh類、cq類)或%
  * @param {Number} [opt.fontSizeScale=1] 輸入字型大小縮放倍率數字，預設1。格式：大於等於0之有限數字或數字字串
- * @param {Number|String} [opt.fontSizeDef] 輸入內文字型大小字串，例如'14px'，預設為12*fontSizeScale+fontSizeUnit。格式：字串型之數字或數字加單位(單位限fontSizeUnit格式所列者)，或CSS字型大小關鍵字(如'small'、'x-large'、'smaller'、'inherit')；Number型別不採用(改用預設)
- * @param {Number|String} [opt.fontSizeH1] 輸入h1字型大小字串，預設為20*fontSizeScale+fontSizeUnit，格式同fontSizeDef
- * @param {Number|String} [opt.fontSizeH2] 輸入h2字型大小字串，預設為16*fontSizeScale+fontSizeUnit，格式同fontSizeDef
- * @param {Number|String} [opt.fontSizeH3] 輸入h3字型大小字串，預設為14*fontSizeScale+fontSizeUnit，格式同fontSizeDef
- * @param {Number|String} [opt.fontSizeH4] 輸入h4字型大小字串，預設為12*fontSizeScale+fontSizeUnit，格式同fontSizeDef
- * @param {Number|String} [opt.fontSizeH5] 輸入h5字型大小字串，預設為12*fontSizeScale+fontSizeUnit，格式同fontSizeDef
- * @param {Number|String} [opt.fontSizeH6] 輸入h6字型大小字串，預設為12*fontSizeScale+fontSizeUnit，格式同fontSizeDef
- * @param {Number|String} [opt.fontSizeP] 輸入p字型大小字串，預設為12*fontSizeScale+fontSizeUnit，格式同fontSizeDef
- * @param {Number|String} [opt.fontSizeTab] 輸入表格文字字型大小字串，預設為11*fontSizeScale+fontSizeUnit，格式同fontSizeDef
- * @param {Number|String} [opt.fontSizeCode] 輸入程式碼區塊字型大小字串，預設為10*fontSizeScale+fontSizeUnit，格式同fontSizeDef
+ * @param {Number|String} [opt.fontSizeDef] 輸入內文字型大小數字或字串，例如12或'14px'，預設為12*fontSizeScale+fontSizeUnit。格式：有效有限正數n(寫入n*fontSizeScale+fontSizeUnit，同預設之算式，與fontSizeScale之積須為有限數；包裝物件、bigint不收)；字串型之數字或數字加單位(單位限fontSizeUnit格式所列者，照用不乘倍率)，或CSS字型大小關鍵字(如'small'、'x-large'、'smaller'、'inherit')
+ * @param {Number|String} [opt.fontSizeH1] 輸入h1字型大小數字或字串，預設為20*fontSizeScale+fontSizeUnit，格式同fontSizeDef
+ * @param {Number|String} [opt.fontSizeH2] 輸入h2字型大小數字或字串，預設為16*fontSizeScale+fontSizeUnit，格式同fontSizeDef
+ * @param {Number|String} [opt.fontSizeH3] 輸入h3字型大小數字或字串，預設為14*fontSizeScale+fontSizeUnit，格式同fontSizeDef
+ * @param {Number|String} [opt.fontSizeH4] 輸入h4字型大小數字或字串，預設為12*fontSizeScale+fontSizeUnit，格式同fontSizeDef
+ * @param {Number|String} [opt.fontSizeH5] 輸入h5字型大小數字或字串，預設為12*fontSizeScale+fontSizeUnit，格式同fontSizeDef
+ * @param {Number|String} [opt.fontSizeH6] 輸入h6字型大小數字或字串，預設為12*fontSizeScale+fontSizeUnit，格式同fontSizeDef
+ * @param {Number|String} [opt.fontSizeP] 輸入p字型大小數字或字串，預設為12*fontSizeScale+fontSizeUnit，格式同fontSizeDef
+ * @param {Number|String} [opt.fontSizeTab] 輸入表格文字字型大小數字或字串，預設為11*fontSizeScale+fontSizeUnit，格式同fontSizeDef
+ * @param {Number|String} [opt.fontSizeCode] 輸入程式碼區塊字型大小數字或字串，預設為10*fontSizeScale+fontSizeUnit，格式同fontSizeDef
  * @param {String} [opt.textAlignH1='left'] 輸入h1對齊方式，例如'left'、'center'、'right'，預設'left'。格式：left、right、center、justify、justify-all、start、end、match-parent、inherit、initial、unset、revert、revert-layer
  * @param {String} [opt.textAlignH2='left'] 輸入h2對齊方式，預設'left'，格式同textAlignH1
  * @param {String} [opt.textAlignH3='left'] 輸入h3對齊方式，預設'left'，格式同textAlignH1
@@ -281,7 +280,7 @@ let mergeCellsV = (tab, kpCol, cols, keep, doc) => {
  * @param {String} [opt.textAlignH5='left'] 輸入h5對齊方式，預設'left'，格式同textAlignH1
  * @param {String} [opt.textAlignH6='left'] 輸入h6對齊方式，預設'left'，格式同textAlignH1
  * @param {Number|String} [opt.imgWidthMax=null] 輸入圖片樣式給予最大寬度，可輸入數字500單位為px，或是字串例如'100%'，預設null。格式：大於等於0之數字或數字字串(單位px)；數字加單位之字串(單位限fontSizeUnit格式所列者)；或none、max-content、min-content、fit-content、stretch、inherit、initial、unset、revert、revert-layer
- * @param {Boolean} [opt.debug=false] 輸入是否輸出警告布林值，須恰為true才生效，預設false。上列樣式類選項給了而不合格式時警告其鍵名與預設值(不含傳入之值)，同一行程相同之警告只輸出一次
+ * @param {Boolean} [opt.debug=false] 輸入是否輸出警告布林值，須恰為true才生效，預設false。上列樣式類選項給了而不合格式、linkBlank、tableHorizontalAlignmentCenter、funWalkTokens、mergeStyle給了而非預期型別、或該鍵之讀取拋錯(存取器拋錯)時，警告其鍵名與預設值(不含傳入之值)，同一行程相同之警告只輸出一次
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，僅debug為true時使用，未給則用console.warn，預設null
  * @param {Function} [opt.funWalkTokens=null] 輸入marked轉換時的walkTokens函數，可執行進階處理，預設null
  * @param {Boolean} [opt.mergeStyle=false] 輸入是否將style放入html內布林值，預設false
@@ -301,67 +300,92 @@ let mergeCellsV = (tab, kpCol, cols, keep, doc) => {
  */
 async function md2html(md, opt = {}) {
 
+    //opt之讀取(dspec 輸入參數之檢測機制 V4、V5、K3): 只讀一般物件之自有屬性(不讀原型鏈), 每鍵只取一次, 讀取拋錯者視為未給;
+    //  opt給了而非一般物件(陣列、函數、類別實例、原始值、已撤銷之Proxy等)時各鍵皆視為未給(本函數各鍵皆非K3例外之鍵, 不拒收);
+    //  未給(undefined, null)取預設; 給了而非預期之型別或不合格式者取預設, opt.debug時提示(不含值)
+    let rd = getOptReader('w-md2html md2html', opt)
+
     //linkBlank
-    let linkBlank = get(opt, 'linkBlank', null)
-    if (!isbol(linkBlank)) {
-        linkBlank = false
-    }
+    let linkBlank = rd('linkBlank', false, isbol, 'a boolean', 'false')
 
     //tableHorizontalAlignmentCenter
-    let tableHorizontalAlignmentCenter = get(opt, 'tableHorizontalAlignmentCenter', null)
-    if (!isbol(tableHorizontalAlignmentCenter)) {
-        tableHorizontalAlignmentCenter = false
-    }
-
-    //樣式類選項: 未給(undefined, null)取預設; 給了而不合格式者取預設, opt.debug時提示(不含值)
-    let rd = getOptReader('w-md2html md2html', opt)
-    let getStyleOpt = (key, def, check, desc, defDesc) => {
-        let v = get(opt, key, null)
-        if (v === null || v === undefined) {
-            return def
-        }
-        if (check(v)) {
-            return v
-        }
-        rd.warn(key, desc, defDesc)
-        return def
-    }
+    let tableHorizontalAlignmentCenter = rd('tableHorizontalAlignmentCenter', false, isbol, 'a boolean', 'false')
 
     //tableBorderColor
-    let tableBorderColor = getStyleOpt('tableBorderColor', '#666', isStrOf(reColor), 'a CSS color: #hex, rgb(), rgba(), hsl(), hsla() or a color name', `'#666'`)
+    let tableBorderColor = rd('tableBorderColor', '#666', isStrOf(reColor), 'a CSS color: #hex, rgb(), rgba(), hsl(), hsla() or a color name', `'#666'`)
 
-    //fontFamilies, 檢測與使用同一份副本(空位視為undefined)
-    let fontFamilies = get(opt, 'fontFamilies', null)
-    if (isearr(fontFamilies)) {
-        fontFamilies = Array.from(fontFamilies)
-        if (!fontFamilies.every(isStrOf(reFontName))) {
-            rd.warn('fontFamilies', 'an array of font names (letters, digits, spaces, "-", "_", "," and paired quotes)', 'the built-in font list')
-            fontFamilies = null
+    //fontFamilies, 檢測與使用同一份副本(空位視為undefined; 檢測函數內複製, 通過時存於外部變數, 其後只用該副本)
+    let fontFamiliesChk = null
+    let fontFamiliesDef = ['Microsoft JhengHei', 'Avenir', 'Helvetica', 'Arial', 'sans-serif']
+    // fontFamilies = ['Times New Roman', '標楷體'] //網頁使用, 因由左往右設定可不覆蓋無字元, 故可先設定Times New Roman再設定標楷體
+    let isFontFamilies = (v) => {
+        if (!isearr(v)) {
+            return false
         }
+        let a = Array.from(v)
+        if (!a.every(isStrOf(reFontName))) {
+            return false
+        }
+        fontFamiliesChk = a
+        return true
     }
-    else if (fontFamilies !== null && fontFamilies !== undefined) {
-        rd.warn('fontFamilies', 'a non-empty array of font names', 'the built-in font list')
-        fontFamilies = null
-    }
-    if (!isearr(fontFamilies)) {
-        fontFamilies = ['Microsoft JhengHei', 'Avenir', 'Helvetica', 'Arial', 'sans-serif']
-        // fontFamilies = ['Times New Roman', '標楷體'] //網頁使用, 因由左往右設定可不覆蓋無字元, 故可先設定Times New Roman再設定標楷體
+    rd('fontFamilies', null, isFontFamilies, 'a non-empty array of font names (letters, digits, spaces, "-", "_", "," and paired quotes)', 'the built-in font list')
+    let fontFamilies = fontFamiliesChk !== null ? fontFamiliesChk : fontFamiliesDef
+
+    //字型名項目已是合法之引號寫法者照原樣, 其餘包單引號(與過去相同)
+    //  合法之引號寫法: 含引號, 以引號段外之逗號分項後, 各項為單一完整引號字串('X'或"X", 其內無同種引號)或不含引號之非空字型名, 如'Times New Roman'、"X"、'a', 'b'、Arial, 'Times New Roman'
+    //  含引號而不合上述者(如Arial "Foo"、"A" B)維持過去之包單引號(其內為字串, 仍為有效CSS)
+    let isQuotedFont = (v) => {
+        if (!/['"]/.test(v)) {
+            return false
+        }
+        let parts = []
+        let q = ''
+        let cur = ''
+        for (let c of v) {
+            if (q === '' && c === ',') {
+                parts.push(cur)
+                cur = ''
+                continue
+            }
+            if (q === '' && (c === `'` || c === '"')) {
+                q = c
+            }
+            else if (q === c) {
+                q = ''
+            }
+            cur += c
+        }
+        parts.push(cur)
+        return parts.every((p) => {
+            let t = p.trim()
+            if (t === '') {
+                return false
+            }
+            if (!/['"]/.test(t)) {
+                return true
+            }
+            let c = t[0]
+            return (c === `'` || c === '"') && t.length >= 2 && t[t.length - 1] === c && t.indexOf(c, 1) === t.length - 1
+        })
     }
     fontFamilies = join(map(fontFamilies, (v) => {
-        return `'${v}'`
+        return isQuotedFont(v) ? v : `'${v}'`
     }), ', ')
 
     //fontSizeUnit
-    let fontSizeUnit = getStyleOpt('fontSizeUnit', 'pt', isStrOf(reUnit), 'a CSS length unit or %', `'pt'`)
+    let fontSizeUnit = rd('fontSizeUnit', 'pt', isStrOf(reUnit), 'a CSS length unit or %', `'pt'`)
 
     //fontSizeScale
     let isScale = (v) => isnum(v) && Number(v) >= 0 && Number.isFinite(Number(v))
-    let fontSizeScale = getStyleOpt('fontSizeScale', 1, isScale, 'a non-negative finite number', '1')
+    let fontSizeScale = rd('fontSizeScale', 1, isScale, 'a non-negative finite number', '1')
     fontSizeScale = cdbl(fontSizeScale)
 
-    //fontSize*, 預設為基準值乘倍率加單位
+    //fontSize*, 預設為基準值乘倍率加單位; 給數字(有效有限正數, 與倍率之積須為有限數)n時同預設算式, 為n*倍率加單位, 給字串時照用(格式見reSize)
+    let isSizeNum = (v) => typeof v === 'number' && Number.isFinite(v) && v > 0 && Number.isFinite(v * fontSizeScale)
     let getFontSize = (key, n) => {
-        return getStyleOpt(key, n * fontSizeScale + fontSizeUnit, isStrOf(reSize), 'a string of a number with an optional CSS unit, or a CSS font-size keyword', `${n}*fontSizeScale+fontSizeUnit`)
+        let v = rd(key, n * fontSizeScale + fontSizeUnit, (x) => isSizeNum(x) || isStrOf(reSize)(x), 'a positive finite number, a string of a number with an optional CSS unit, or a CSS font-size keyword', `${n}*fontSizeScale+fontSizeUnit`)
+        return typeof v === 'number' ? v * fontSizeScale + fontSizeUnit : v
     }
     let fontSizeDef = getFontSize('fontSizeDef', 12)
     let fontSizeH1 = getFontSize('fontSizeH1', 20)
@@ -376,7 +400,7 @@ async function md2html(md, opt = {}) {
 
     //textAlign*
     let getTextAlign = (key) => {
-        return getStyleOpt(key, 'left', isStrOf(reAlign), 'a CSS text-align keyword', `'left'`)
+        return rd(key, 'left', isStrOf(reAlign), 'a CSS text-align keyword', `'left'`)
     }
     let textAlignH1 = getTextAlign('textAlignH1')
     let textAlignH2 = getTextAlign('textAlignH2')
@@ -387,19 +411,16 @@ async function md2html(md, opt = {}) {
 
     //imgWidthMax, 數字(含數字字串)之單位為px
     let isImgWidth = (v) => (isnum(v) ? reNum.test(String(v).trim()) : isStrOf(reImgWidth)(v))
-    let imgWidthMax = getStyleOpt('imgWidthMax', '', isImgWidth, 'a non-negative number (px) or a CSS size', 'no max-width')
+    let imgWidthMax = rd('imgWidthMax', '', isImgWidth, 'a non-negative number (px) or a CSS size', 'no max-width')
     if (isnum(imgWidthMax)) {
         imgWidthMax = `${String(imgWidthMax).trim()}px`
     }
 
     //funWalkTokens
-    let funWalkTokens = get(opt, 'funWalkTokens', null)
+    let funWalkTokens = rd('funWalkTokens', null, isfun, 'a function', 'none')
 
     //mergeStyle
-    let mergeStyle = get(opt, 'mergeStyle', null)
-    if (!isbol(mergeStyle)) {
-        mergeStyle = false
-    }
+    let mergeStyle = rd('mergeStyle', false, isbol, 'a boolean', 'false')
 
     //marked
     let marked = new Marked()

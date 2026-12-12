@@ -32,7 +32,8 @@ describe('unit-genNumRefs 圖表名取法與未解析引用警告', function() {
         '</div>',
     ].join('\n')
 
-    //轉換並擷取console.log輸出(警告走console.log, 同套件既有非致命訊息之慣例)
+    //轉換並擷取警告: 警告所列之{…}為md原文, 預設只於console.log輸出筆數, 原文只交給funLog(info.names), 故此處給funLog接手(未給funLog時之輸出見 unit-WMd2html-out)
+    //  ws為funLog之呼叫紀錄[[msg, info], ...]; funLog接手後console.log不應再有警告
     let conv = async (name, md, opt = {}) => {
         let fpIn = `${fdTmp}/${name}.md`
         let fpOut = `${fdTmp}/${name}.html`
@@ -42,27 +43,30 @@ describe('unit-genNumRefs 圖表名取法與未解析引用警告', function() {
         console.log = (...args) => {
             logs.push(args.map(String).join(' '))
         }
+        let ws = []
         let ret = null
         try {
-            ret = await WMd2html(fpIn, fpOut, opt)
+            ret = await WMd2html(fpIn, fpOut, { ...opt, funLog: (msg, info) => ws.push([msg, info]) })
         }
         finally {
             console.log = logOri
         }
         let h = fs.readFileSync(fpOut, 'utf8')
-        let ws = logs.filter((v) => v.startsWith('warning:'))
+        assert.strict.deepEqual(logs.filter((v) => v.startsWith('warning:')), [], 'funLog接手警告, console.log無警告')
         return { ret, h, logs, ws }
     }
 
-    //警告所列之字串(依輸出內首次出現順序); 無警告回傳[]
+    //警告所列之字串(依輸出內首次出現順序, 取自funLog之info.names); 無警告回傳[]
     let refsOf = (ws) => {
         assert.strict.ok(ws.length <= 1, `最多輸出一則警告: ${ws.length}`)
         if (ws.length === 0) {
             return []
         }
-        let w = ws[0]
-        let ms = w.slice(w.indexOf('name: ') + 'name: '.length).match(/\{[^{}]*\}/g)
-        assert.strict.equal(Number(w.match(/^warning: (\d+) reference/)[1]), ms.length, `警告中的數量等於所列字串數: ${w}`)
+        let [msg, info] = ws[0]
+        let ms = info.names
+        assert.strict.equal(info.reason, 'unresolved')
+        assert.strict.equal(Number(msg.match(/^warning: (\d+) reference/)[1]), ms.length, `警告中的數量等於所列字串數: ${msg}`)
+        assert.strict.equal(/[{}]/.test(msg), false, `警告訊息不含md原文: ${msg}`)
         return ms
     }
 

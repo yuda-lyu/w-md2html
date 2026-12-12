@@ -237,25 +237,27 @@ describe('WMd2html 未解析引用警告於含script/外部資源之自訂模板
         let fpIn = `${fdTmp}/${name}.md`
         let fpOut = `${fdTmp}/${name}.html`
         fs.writeFileSync(fpIn, md, 'utf8')
+        //警告所列之{…}為md原文, 原文只交給funLog(info.names), 故給funLog接手(未給funLog時之輸出見 unit-WMd2html-out)
         let logs = []
         let logOri = console.log
         console.log = (...args) => {
             logs.push(args.map(String).join(' '))
         }
+        let ws = []
         let ret = null
         try {
-            ret = await WMd2html(fpIn, fpOut, { htmlTemp })
+            ret = await WMd2html(fpIn, fpOut, { htmlTemp, funLog: (msg, info) => ws.push([msg, info]) })
         }
         finally {
             console.log = logOri
         }
         assert.strict.equal(ret, 'ok')
-        let ws = logs.filter((v) => v.startsWith('warning:'))
+        assert.strict.deepEqual(logs.filter((v) => v.startsWith('warning:')), [], 'funLog接手警告, console.log無警告')
         assert.strict.ok(ws.length <= 1, `最多一則警告: ${ws.length}`)
         if (ws.length === 0) {
             return []
         }
-        return ws[0].slice(ws[0].indexOf('name: ') + 'name: '.length).match(/\{[^{}]*\}/g)
+        return ws[0][1].names
     }
 
     before(function() {
