@@ -147,7 +147,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WMd2html.mjs.html">WMd2html.mjs</a>, <a href="WMd2html.mjs.html#line186">line 186</a>
+        <a href="WMd2html.mjs.html">WMd2html.mjs</a>, <a href="WMd2html.mjs.html#line187">line 187</a>
     </li></ul></dd>
     
 
@@ -257,7 +257,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入來源Markdown檔位置字串</p></td>
+            <td class="description last"><p>輸入來源Markdown檔位置字串，不存在(含非字串)時reject 'fpIn does not exist'(訊息不帶路徑)</p></td>
         </tr>
 
     
@@ -293,7 +293,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入轉出Html檔位置字串</p></td>
+            <td class="description last"><p>輸入轉出Html檔位置字串。須為可寫入之檔案路徑字串(不含NUL字元，不以分隔字元結尾，不為根、'.'、'..')，否則於任何轉換之前reject說明字串 'invalid fpOut: must be a non-empty string'、'invalid fpOut: must not contain a NUL character' 或 'invalid fpOut: must be a file path'(不含傳入之值)；有給funProcFpOut時此處仍須有效，funProcFpOut回傳之路徑則不另檢查</p></td>
         </tr>
 
     
@@ -596,7 +596,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入字型大小縮放倍率數字，預設1。格式：大於等於0之有限數字或數字字串</p></td>
+            <td class="description last"><p>輸入字型大小縮放倍率數字，預設1。格式：大於等於0之有限數字或數字字串，且與最大基數20之積須為有限數(約Number.MAX_VALUE/20以下，超過者視為不合格式而改用預設，不輸出Infinity)</p></td>
         </tr>
 
     
@@ -1489,7 +1489,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入限定輸出中可載入資源之來源之資料夾字串，用於處理不受信任之md(例如服務端轉換請求之md時傳入其作業夾)，未給(undefined、null)不限。給了須為trim後非空之字串，否則reject 'invalid opt.imgFdLimit: must be a non-empty string'(不改用預設)，經path.resolve後為限定資料夾(相對路徑依工作目錄)；另非一般物件之opt(陣列、類別實例、原始值、函數)不論是否帶本鍵皆reject 'invalid opt: must be a readable object'。給了有效值時，md轉出內容(不含htmlTemp)之各參照須合於下列規則，否則reject：(1)<img>之src(md語法圖與原始<img>)須為解析後位於限定資料夾內之本機檔(依實體位置判定，跟進junction與符號連結；限定資料夾本身不算)或data: URL；空值與只有錨點(#…)者無外部存取，維持原樣。其餘一律不允許：絕對路徑或..跳出限定資料夾、其他磁碟、\起首之路徑(UNC、裝置命名空間與\?\寫法，即使指向限定資料夾內亦同；以字串判定，不存取該路徑)、通訊協定(http:、https:、file:等)、協定相對(//)，以及輸出中未經本套件登記之相對路徑(如寫成<image>標籤者)。(2)其他可載入資源之參照只收data: URL、只有錨點(#…)與空值(不收任何路徑或網址)：srcset(各候選逐一判定)、poster、非<img>之src(video、audio、source、track、input、mglyph等)、background、href與xlink:href(svg之image、feImage、pattern、textPath等；超連結a、area與MathML元素除外)、style屬性與<style>內容與SVG呈現屬性(fill、stroke、filter、clip-path、mask、marker-start/mid/end、color-profile)及動畫之values、by內之url()；該等CSS值中之image-set()、image()、cross-fade()、src()、@import與progid:一律不收(CSS跳脫先還原後判定)。須使用者動作者(超連結、form action)與不載入者(cite、usemap)不在內；本套件自身之兩個樣式表<link>(highlight.js與KaTeX之CDN)不受限，開啟html之程式可能連網取得。判定於缺圖檢查與讀取任何圖檔之前，reject訊息固定且只含處數(如 '2 resource reference(s) are not allowed by opt.imgFdLimit')，不含路徑或網址。兩種imgConvertToBase64模式皆適用</p></td>
+            <td class="description last"><p>輸入限定輸出中可載入資源之來源之資料夾字串，用於處理不受信任之md(例如服務端轉換請求之md時傳入其作業夾)，未給(undefined、null)不限。給了須為非空、非純空白(含全形空白與不換行空白)且不含NUL字元之字串，否則reject 'invalid opt.imgFdLimit: must be a non-empty string'(非字串或空字串)、'invalid opt.imgFdLimit: must be a non-blank string'(純空白)或 'invalid opt.imgFdLimit: must not contain a NUL character'(不改用預設)，經path.resolve後為限定資料夾(相對路徑依工作目錄)；另非一般物件之opt(陣列、類別實例、原始值、函數)不論是否帶本鍵皆reject 'invalid opt: must be a readable object'。給了有效值時，md轉出內容(不含htmlTemp)之各參照須合於下列規則，否則reject：(1)<img>之src(md語法圖與原始<img>)須為解析後位於限定資料夾內之本機檔(依實體位置判定，跟進junction與符號連結；限定資料夾本身不算)或data: URL；空值與只有錨點(#…)者無外部存取，維持原樣。其餘一律不允許：絕對路徑或..跳出限定資料夾、其他磁碟、\起首之路徑(UNC、裝置命名空間與\?\寫法，即使指向限定資料夾內亦同；以字串判定，不存取該路徑)、通訊協定(http:、https:、file:等)、協定相對(//)，以及輸出中未經本套件登記之相對路徑(如寫成<image>標籤者)。(2)其他可載入資源之參照只收data: URL、只有錨點(#…)與空值(不收任何路徑或網址)：srcset(各候選逐一判定)、poster、非<img>之src(video、audio、source、track、input、mglyph等)、background、href與xlink:href(svg之image、feImage、pattern、textPath等；超連結a、area與MathML元素除外)、style屬性與<style>內容與SVG呈現屬性(fill、stroke、filter、clip-path、mask、marker-start/mid/end、color-profile)及動畫之values、by內之url()；該等CSS值中之image-set()、image()、cross-fade()、src()、@import與progid:一律不收(CSS跳脫先還原後判定)。須使用者動作者(超連結、form action)與不載入者(cite、usemap)不在內；本套件自身之兩個樣式表<link>(highlight.js與KaTeX之CDN)不受限，開啟html之程式可能連網取得。判定於缺圖檢查與讀取任何圖檔之前，reject訊息固定且只含處數(如 '2 resource reference(s) are not allowed by opt.imgFdLimit')，不含路徑或網址。兩種imgConvertToBase64模式皆適用</p></td>
         </tr>
 
     
@@ -1608,7 +1608,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="md2html.mjs.html">md2html.mjs</a>, <a href="md2html.mjs.html#line301">line 301</a>
+        <a href="md2html.mjs.html">md2html.mjs</a>, <a href="md2html.mjs.html#line317">line 317</a>
     </li></ul></dd>
     
 
@@ -1718,7 +1718,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入Markdown字串</p></td>
+            <td class="description last"><p>輸入Markdown字串，開頭之U+FEFF(BOM)去除一個再轉換(其後與內文中者不動；WMd2html讀檔後亦交此處理，兩入口一致)</p></td>
         </tr>
 
     
@@ -2021,7 +2021,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入字型大小縮放倍率數字，預設1。格式：大於等於0之有限數字或數字字串</p></td>
+            <td class="description last"><p>輸入字型大小縮放倍率數字，預設1。格式：大於等於0之有限數字或數字字串，且與最大基數20之積須為有限數(約Number.MAX_VALUE/20以下，超過者視為不合格式而改用預設，不輸出Infinity)</p></td>
         </tr>
 
     
@@ -2949,7 +2949,7 @@
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sun Dec 13 2026 15:53:43 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Mon Dec 14 2026 06:10:42 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
