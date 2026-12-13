@@ -87,7 +87,7 @@
   3. **行內 code 繼承儲存格字級**:表內每個 code 取其所在 th/td 最終 style(全域與逐欄套用後)之 `font-size`、`mso-line-height-rule`、`line-height`(同名取最後者,與 CSS 後宣告優先一致),依此順序寫入 code 之 style,置於 code 自帶 style 之前(自帶者優先).why:Word 匯入 html 時 code 不繼承 th/td 之 inline 字級,於固定行高下被裁切.表外之 code 不處理.
   4. **`data-style-code`**:附加於表內全部 code 之 style(位於繼承值之後、code 自帶 style 之前),缺結尾 `;` 者補之.
   5. **`data-merge-h="0,1,2"`**:同一列內,指定欄之間邏輯欄相鄰且 `innerHTML`(去頭尾空白)相同者合併為一格(colspan,刪除右側之格,保留最左格之內容與樣式);thead/tbody/tfoot 之列皆適用;被上方 rowspan 佔住之欄不算相鄰.
-  6. **`data-merge-v="0,1"`**:各 tbody 內,指定欄上下相鄰且內容相同者合併為一格(rowspan,刪除下方之格);依列出順序為階層,後列之欄只在前列各欄之同一合併區塊內才合併;僅 tbody(thead/tfoot 刻意不併);各 tbody 獨立.
+  6. **`data-merge-v="0,1"`**:各 tbody 內,指定欄上下相鄰且內容相同者合併為一格(rowspan,刪除下方之格);依列出順序為階層,後面列出之欄只在前面列出之各欄之同一合併區塊內才合併(2026-12-14 起 README 〈Table Markup〉之同句已由「後列之欄」改為此措辭,因「列」易誤為表格之列);僅 tbody(thead/tfoot 刻意不併);各 tbody 獨立.
   7. **`data-merge-keep="true"`**:第一個 `data-merge-v` 欄之各區塊不跨頁——區塊內各列加 `page-break-inside:avoid`(Word 之 cantSplit),非末列各格內容外包 `<div style="page-break-after:avoid;">`(Word 之 keepNext);須有有效之 `data-merge-v`.
   8. **處理順序**:全域樣式 → 逐欄樣式 → code 繼承 → 左右合併 → 上下合併 → 不跨頁.逐欄樣式先於合併,故合併格保留其欄之樣式;左右合併後之格不再參與上下合併,故跨整列之分類列切斷上下合併.標記處理先於 `tableHorizontalAlignmentCenter` 之外包.
   9. **無效值視為未給,不拋錯、不影響其餘處理**(依 `輸入參數之檢測機制.md` K3 之精神:選填之值給了而不合,改用未給;此為 md 內容之標記屬性,非函數 opt):欄索引逗號分隔,各項去頭尾空白後須為 `^\d+$` 且為安全整數,重複者取一次,無效之項略過(含超出欄數者無對應 cell,無作用);`data-merge-keep` 只有去頭尾空白後等於 `true`(全小寫,同 B2 廣義布林)才啟用;標記後無表格者只移除標記.
@@ -108,6 +108,26 @@
 - 測試(`test/md2html.test.mjs`,2026-11-09 共 35 條,依 R-TABLE-01 條號標註):逐欄樣式依邏輯欄 5 條((1)(2));行內 code 之 code 繼承與 `data-style-code` 5 條((3)(4));合併 22 條((5)~(10));另 3 條 styleDef(R-CODEFONT-01).指令:`npx mocha --no-parallel "test/md2html.test.mjs" --timeout 180000`.
 - 驗證(2026-11-09):①修前紅:新測試 35 條對 HEAD 版 `src/md2html.mjs` 之 28 紅(其餘 7 條為「不變」類之守衛:未用字級與 `data-style-code` 時 code 不加 style、表外 code 不受影響、無 span 之表維持舊定位、未指定與不相鄰不合併、已有 span 不參與、空白格與 th/td 不併、標記後無表格不拋),守衛類與其餘以變異驗證:25 種變異全殺(各變異與其被殺之測試見 `sgud/exp/experience.md` 2026-11-09);②等價(L3):無標記之表 60 份、只用既有屬性且無 rowspan/colspan 之表 120 份(含 raw html 混用 th/td、tfoot、caption)、repo 既有 md 6 份,HEAD 版與現行版輸出逐位元組相同(含 code 者僅差 `<code style>`);③轉 docx(Word 16,w-html2docx 1.0.49):建議附錄之表 A~E 與左右合併表 F 共 13 項皆符(`w:sz`、`w:vMerge`、`w:gridSpan`、`w:cantSplit`、`w:keepNext`、`w:shd`、`w:color`、`w:jc`),HEAD 版 13 項皆不符.
 
+## R-TABLE-02 未標記之表格:th/td 之 inline `font-size` 須由其內之 `<code>` 繼承
+
+- 規則(2026-12-14,排程第 374 項①;使用端回報):`data-for="tab"` 標記之表格已依 R-TABLE-01(3) 把所在 th/td 最終 style 之 `font-size`、`mso-line-height-rule`、`line-height` 寫入其內 `<code>`;**未標記之表格**(md 表格、手寫 html 表格,含 `<pre><code>`)之 th/td 若帶 inline `font-size`,其內 `<code>` 同樣以 `pickProps(cell style, ['font-size'])` 取得並置於 code 自帶 `style` 之前(自帶者優先).只繼承 `font-size`:標記表之行高係標記所產生之既定行為,未標記者之行高為使用者手寫,不代為複製.th/td 無 inline `font-size` 者逐字不變(不加 `style`).
+- why:Word 匯入 html 時 `<code>` 不繼承所在 th/td 之 inline 字級(沿用表格或文件預設字級),手寫字級之儲存格內 code 與儲存格文字字級不一(實測 w-html2docx 轉出之 docx:儲存格 8pt/14pt 內之 code 皆為表格預設 11pt;修後為 8pt/14pt).
+- 單一擁有者:`src/md2html.mjs` 之 `doneCodes`(標記段已處理之 code 之 `WeakSet`)與其後之 `th code, td code` 一段(位於標記段之後、`linkBlank` 之前,即先於 `tableHorizontalAlignmentCenter` 之外包);標記段以 `doneCodes.add(code)` 登記其處理之每個 code,通用段略過之,故標記表之 code 不重複寫入(含巢狀於標記表內之未標記表:其 code 由標記段處理,取最近之 th/td 即內層儲存格).
+- 盤點指令:`git grep --untracked -nE "doneCodes|th code, td code|pickProps\(" -- src`;判準:`pickProps(` 呼叫恰 2 處(標記段三項、通用段 `['font-size']`),`doneCodes.add` 於標記段之 `tab.querySelectorAll('code')` 迴圈首行、`doneCodes.has` 於通用段迴圈首行.
+- 站點全集與判準:
+
+| code 之位置 | 判準 |
+|---|---|
+| 標記表(`data-for="tab"`)之 th/td 內 | 標記段處理(R-TABLE-01(3),三項繼承 + `data-style-code`),通用段略過 |
+| 未標記之 md 表格、手寫 html 表格之 th、td 內(含 `pre > code`、多個 code、儲存格內之區塊元素內) | 已套:只取 inline `font-size`(同名取最後者、屬性名大小寫不分) |
+| th/td 無 inline `font-size` | 不加 `style`,輸出逐字不變 |
+| code 自帶 `style` 含 `font-size` | 自帶者在後而優先(已套,有測試) |
+| 巢狀表(標記表之儲存格內之未標記表) | 由標記段處理(迴圈含巢狀表之 code),取內層儲存格之字級(已套,有測試) |
+| 表外之 code、`<caption>` 內之 code(不在 th/td 內) | 不處理(同 R-TABLE-01) |
+| 瀏覽器端(`md2html` 於瀏覽器執行) | 同一程式,無平台差異;inline `font-size` 勝過 styleDef 之 `.md table code`,故手寫字級之儲存格內 code 於瀏覽器亦隨儲存格(R-CODEFONT-01 之該站點已更新) |
+
+- 測試:`test/unit-cellCodeFont.test.mjs`(td、th、其他宣告共存、同名取最後者與大小寫、自帶 style 之順序、多個 code、儲存格內之區塊元素、巢狀表、`pre code`、不變類〔無 font-size、表外、caption〕、行高不繼承、標記表不重複寫入、標記表內巢狀未標記表).指令:`npx mocha --no-parallel "test/unit-cellCodeFont.test.mjs" --timeout 180000`.真 Word 驗證:`WMd2html` 產出之 html 交 `w-html2docx` 轉 docx,讀 `word/document.xml` 各 code 之 `w:sz`(2026-12-14 實測,結果見 state.md).
+
 ## R-CODEFONT-01 行內 code 之字級須明訂為所在元素之字級(styleDef)
 
 - 規則:styleDef 須對 li、table、p、h1~h6 內之行內 code 明訂 `font-size` 為該元素種類之字級選項值(`fontSizeDef`、`fontSizeTab`、`fontSizeP`、`fontSizeH1`~`fontSizeH6`);li、table 內之區塊程式碼(`pre code`)維持 `fontSizeCode`.why:Word 匯入 html 時 `<code>` 不繼承父層字級(`font-size:inherit` 亦無效),其 run 無 `w:sz` 而沿用文件預設字級(12pt),使同表同標題內程式碼與周圍文字不一,固定行高下底線被裁.不採等長字型(w-html2docx 以 `fontFamilies` 強制全文字型,使用端確認不需).
@@ -124,7 +144,8 @@
 | li、table 內之 `pre code`(區塊) | 已套 `fontSizeCode`(與過去之瀏覽器外觀相同:pre 之 `fontSizeCode` 由 code 繼承) |
 | 頂層 `pre code`(區塊) | 刻意不套:過去即無 code 規則,維持 |
 | raw html 之 div/span 等內之 code | 未套,已知限制:瀏覽器繼承 `.md` 之 `fontSizeDef`,Word 沿用文件預設字級 |
-| 元素以手寫 `style` 設字級者之內之 code | 未套,已知限制:瀏覽器改採該元素種類之 `fontSize*`(README〈Upgrade Notes〉已註明);表格請改用 data-style-th/td 標記(R-TABLE-01(3)) |
+| th/td 以手寫 `style` 設 `font-size` 者之內之 code(含 `pre code`) | 已套(2026-12-14,R-TABLE-02):code 帶儲存格之 inline `font-size`(inline 勝過 styleDef,故瀏覽器亦不再改採 `fontSizeTab`);行高等其他手寫宣告不繼承 |
+| 其他元素(div、span、li、p 等)以手寫 `style` 設字級者之內之 code | 未套,已知限制:瀏覽器改採該元素種類之 `fontSize*`(README〈Upgrade Notes〉已註明) |
 
 - 測試:`test/md2html.test.mjs` 之 styleDef 3 條(各元素之規則、後宣告順序與 pre 規則、`mergeStyle:true` 內嵌);`test/reportTrue.html` 之 styleDef 增列 36 行(含 2 行註解與 1 空行)為此規則之標準輸出.
 
@@ -251,7 +272,7 @@
 
 ## R-IMGFD-01 `opt.imgFdLimit`:限定輸出中可載入資源之來源(服務端轉換不受信任之 md)
 
-- 規則:①未給(`undefined`、`null`)不限,行為與輸出與無此選項時逐位元相同(R-ATTR-01 之引號逸出除外).②給了而非字串、或 trim 後為空,即 reject `invalid opt.imgFdLimit: must be a non-empty string`(不含值;屬資料範圍之 K3 例外:給了而無效即拒,不改用預設),以 `getOptReader` 之 `strict` 讀取一次;非一般物件之 opt(陣列、類別實例、原始值、函數)**不論是否帶本鍵**皆 reject `invalid opt: must be a readable object`(2026-12-11 裁示:不做舊版相容).③給了有效值(經 `path.resolve`)時,md 轉出內容(不含 `htmlTemp`)之參照:`<img>` 之 `src` 須為限定夾內之本機檔(`isPathInside(限定夾, fp, { path, real: true })`,依實體位置,跟進 junction 與符號連結,限定夾本身不算)或 `data:`,空值與 `#` 起首原樣保留;**其他可載入資源之參照只收 `data:`、`#…` 與空值**(預設拒絕,2026-12-11 裁示,不做 Word 實測).`\\` 起首與不同根之圖片引用以字串判定,**不得存取檔案系統**(避免對網路分享發出連線).④有任一不允許即 reject `N resource reference(s) are not allowed by opt.imgFdLimit`(只含處數,逐屬性計),須於缺圖檢查與任何圖檔之 stat／讀取之前;`imgConvertToBase64` 兩值皆適用.
+- 規則:①未給(`undefined`、`null`)不限,行為與輸出與無此選項時逐位元相同(R-ATTR-01 之引號逸出除外).②給了而非字串、為空字串、純空白(trim 後為空,含全形空白與不換行空白)或含 NUL 字元,即 reject(不含值;屬資料範圍之 K3 例外:給了而無效即拒,不改用預設),以 `getOptReader` 之 `rd.strictPath('imgFdLimit', null, { nonBlank: true })` 讀取一次(2026-12-14 排程第 1146 項起;原為 `rd.strict` 加自寫之 `isestr(s) && s.trim() !== ''`);訊息為 chkPath 之 V19 字串:非字串與空字串 `invalid opt.imgFdLimit: must be a non-empty string`、純空白 `…must be a non-blank string`、含 NUL `…must not contain a NUL character`(後兩者為 2026-12-14 起;行為收緊:含 NUL 者過去通過檢查);非一般物件之 opt(陣列、類別實例、原始值、函數)**不論是否帶本鍵**皆 reject `invalid opt: must be a readable object`(2026-12-11 裁示:不做舊版相容).③給了有效值(經 `path.resolve`)時,md 轉出內容(不含 `htmlTemp`)之參照:`<img>` 之 `src` 須為限定夾內之本機檔(`isPathInside(限定夾, fp, { path, real: true })`,依實體位置,跟進 junction 與符號連結,限定夾本身不算)或 `data:`,空值與 `#` 起首原樣保留;**其他可載入資源之參照只收 `data:`、`#…` 與空值**(預設拒絕,2026-12-11 裁示,不做 Word 實測).`\\` 起首與不同根之圖片引用以字串判定,**不得存取檔案系統**(避免對網路分享發出連線).④有任一不允許即 reject `N resource reference(s) are not allowed by opt.imgFdLimit`(只含處數,逐屬性計),須於缺圖檢查與任何圖檔之 stat／讀取之前;`imgConvertToBase64` 兩值皆適用.
 - 清單:`src/WMd2html.mjs` 模組層常數 `IMG_FD_REF_ATTRS`(src、srcset、poster、background、href、xlink:href)與 `IMG_FD_CSS_ATTRS`(style 與 SVG 呈現屬性、values、by),逐項理由寫在常數註解;`<style>` 元素之內容同 CSS 判定;`<template>` 內容遞迴.清單之依據為 DOMPurify 預設允許屬性中可載入資源者——**升版 dompurify 時須重新盤點**:比對 `node_modules/dompurify/dist/purify.cjs.js` 內組成 `DEFAULT_ALLOWED_ATTR` 之 `const html`、`const svg`、`const mathMl`、`const xml` 四個陣列之新增項,可載入資源者加入常數並補測試.
 - 例外(不拒):超連結 `a`、`area` 與 MathML 元素之 `href`／`xlink:href`(須使用者動作);`form action`、`cite`、`usemap`(不自動載入);本套件 `styleSrcs` 之兩個 CDN `<link>`(以 `md2html('', { mergeStyle: false })` 取得網址清單,逐字相等;使用者寫入之 `<link>` 由清洗移除).
 - CSS 判定(`isNoAccessCss`):先還原跳脫(`\十六進位` 與 `\字元`)、轉小寫,含 `image-set(`、`image(`、`cross-fade(`、`src(`、`@import`、`progid:` 或非 `data:`／`#`／空之 `url(` 即不允許(不解析 CSS,寧嚴).三個必守之點(2026-12-11,自查實測各有放行案例):①跳脫出之 `"`、`'`、`)` 不是語法字元,還原為 U+FFFD(否則 `url(\)/../x)`、`url('\')/../x')` 被讀成空值);②`url(` 與值之間只認 CSS 空白(tab、LF、FF、CR、半形空格),不用 `\s`(否則不換行空白、全形空白之後的 `data:` 被當成 data:,瀏覽器則視為相對路徑);③空值只認無引號或成對空字串(`url(' )…')` 引號內之 `)` 不結束 url).超界跳脫(大於 U+10FFFF)還原為 U+FFFD.`srcset` 依 HTML 之候選解析(`getSrcsetUrls`:網址不含空白,尾端逗號分隔候選,描述子之圓括號內逗號不分隔,且**括號不巢狀**,第一個 `)` 即離開),各候選皆須合規.
@@ -296,7 +317,7 @@
 | `tableBorderColor` | styleDef 之 `border` | `#` 3/4/6/8 位十六進位;`rgb`/`rgba`/`hsl`/`hsla`(括號內僅數字、`,`、`.`、`%`、CSS 空白);`[a-z]+`;可 `!important` | `#666` | 常用顏色寫法皆在內;具名色以字母界定,不列清單 |
 | `fontFamilies` | styleDef 之 `font-family`(各項以 `'…'` 包;**僅「整項為完整引號字串,或以引號外之逗號分隔之多段、每段為完整引號字串或不含引號之名稱」者原樣輸出,不再包一層**〔`isQuotedFont`〕;引號只包住項內一部分者〔`Arial "Foo"`、`a"b"`、`"A" B`、`"A" B "C"`、`'a' b`、`"A" B, 'C'`〕仍包單引號,輸出同修前;2026-12-12 主控裁示 ③,經外審 #1 自「含引號字元者一律原樣」收窄) | 非空陣列(快照後逐項判定,以快照之副本使用),各項只含 `\p{L}\p{M}\p{N}`、`\p{Zs}`、tab、`_ , -` 與成對引號段 | 內建清單(整個) | 字型名含中日韓文字與空白;引號須成對,否則吞掉其後宣告;已帶引號者(`'Times New Roman'`、`"X"`、`'a', 'b'`、`Arial, 'Times New Roman'`)再包一層會成 `''…''` 之無效 CSS,故原樣輸出;引號只包一部分者若也原樣輸出(初版之「含引號字元者一律原樣」)會得 `font-family: Arial "Foo"` 之無效宣告(修前包單引號為有效字串,屬新增之迴歸,外審 #1),故不放行 |
 | `fontSizeUnit` | 組入 10 個預設字型大小 | CSS 長度單位或 `%`,前後無空白 | `pt` | 列舉單位 |
-| `fontSizeScale` | 同上(乘數) | `isnum` 且大於等於 0 之有限數 | `1` | 數值鍵 |
+| `fontSizeScale` | 同上(乘數) | `isnum` 且大於等於 0 之有限數,**且與最大基數(20)之積為有限數**(R-FONTSCALE-01,2026-12-14) | `1` | 數值鍵;過去 `1e308` 使預設字級寫出 `Infinitypt` |
 | `fontSizeDef`、`fontSizeH1`~`H6`、`fontSizeP`、`fontSizeTab`、`fontSizeCode` | styleDef 之 `font-size` | **數字**:有限且大於 0,且乘 `fontSizeScale` 後仍有限者,輸出 `n*fontSizeScale+fontSizeUnit`(與 JSDoc 一致,2026-12-12 主控裁示 ①;修前被忽略,如 `fontSizeH1:30` 得 `20pt`);**字串**:數字(可帶單位)、字型大小關鍵字、CSS-wide 關鍵字,可 `!important`,原樣使用 | 基數×`fontSizeScale`+`fontSizeUnit`,`opt.debug` 時提示 | 單一尺寸值;不收函數寫法;`0`、`-0`、負數、`NaN`、`±Infinity`、乘積溢位者、非字串非數字者皆取預設 |
 | `textAlignH1`~`H6` | styleDef 之 `text-align` | `left`、`right`、`center`、`justify`、`justify-all`、`start`、`end`、`match-parent`、CSS-wide 關鍵字;可 `!important` | `left` | 列舉 |
 | `imgWidthMax` | 圖片 `style` 之 `max-width` | 數字或數字字串(大於等於 0,去前後空白後補 `px`);字串:數字加單位、`none`、`max-content`、`min-content`、`fit-content`、`stretch`、CSS-wide 關鍵字;可 `!important` | 不設 `max-width` | 尺寸值 |
@@ -306,6 +327,15 @@
 - K3 逐鍵(2026-12-12 主控裁示 ④,dspec 輸入參數之檢測機制):本表各鍵(寫入 `<style>` 或屬性者)與 `linkBlank`、`tableHorizontalAlignmentCenter`、`mergeStyle`、`funWalkTokens`(md2html)、`htmlTemp`、`imgConvertToBase64`、`funProcFpOut`(WMd2html)皆為「一般鍵」——給了而無效即取預設、`opt.debug` 時提示(`getOptReader` 之 `rd` 讀取,訊息為 `[tag] invalid opt.<key>: must be <desc>, using default <defDesc>`,不含值);**嚴格鍵只有 `imgFdLimit`**(安全／資料範圍,給了無效即 reject,`rd.strict`);無效時之預設即未給時之值,輸出與修前相同(修前即取預設者).
 - 範圍外(不含):不收 `calc()`、`var()`、`clamp()`、CSS Color 4 寫法、含 `.` 或括號之字型名(README〈Upgrade Notes〉已列);放寬須重新推演格式不含之字元.
 - 測試:`test/unit-styleOpt.test.mjs`(每鍵注入值、合格值正向對照、格式邊界、`opt.debug` 提示、`WMd2html` 路徑;2026-12-12 隨 ①③ 調整:字型清單不再含 `'x'`、`"y"`,無效之 `fontSizeDef` 清單不再含數字 `12`)、`test/unit-styleOptNum.test.mjs`(① 十鍵之數字值、`fontSizeScale`／`fontSizeUnit` 組合、小數與 `Number.MIN_VALUE`、乘積溢位、無效數字與非原始型別、混用字串與數字、debug 提示、`WMd2html` 路徑;③ 已帶引號之字型項〔完整引號字串放行〕、引號只包一部分者包單引號同修前〔6 案,對外審前之副本為紅〕、分項邊界〔引號內之逗號不分項、空引號字串、前後端與兩逗號間之空項,7 案,機械變異存活者補案〕、無效配對、`WMd2html` 路徑).指令:`npx mocha --no-parallel "test/unit-styleOpt.test.mjs" "test/unit-styleOptNum.test.mjs" --timeout 180000`.
+
+## R-FONTSCALE-01 預設字級(基數 × `fontSizeScale`)須為有限數,不得寫出 `Infinitypt`
+
+- 規則(2026-12-14,排程第 1090 項 f;使用端回報):十個字級選項之預設為 `基數 × fontSizeScale + fontSizeUnit`;`fontSizeScale` 須為大於等於 0 之有限數**且 `FONT_SIZE_BASE_MAX × fontSizeScale` 為有限數**(`FONT_SIZE_BASE_MAX` 為各基數之最大值 20,即 `fontSizeScale ≤ Number.MAX_VALUE / 20` 約 `8.98e306`);不合者視為不合格式,`fontSizeScale` 取預設 `1`(`opt.debug` 時提示 `invalid opt.fontSizeScale: must be a non-negative finite number that keeps every default font size finite, using default 1`).此條件蘊含全部十鍵之預設積皆有限(最大基數之積有限 ⇒ 較小基數之積有限).與數字型 `fontSizeH1` 等之「給了數字 n,`n × fontSizeScale` 須有限」(R-STYLEOPT-01)同一判準.
+- 解讀(需裁示,見 state):採「倍率整體無效、取預設 1」,不採「逐鍵退回該鍵之預設」——後者使同一倍率下部分鍵為倍率積、其餘為預設 1,且「該鍵之預設」本身即是溢位之積,語意不通;若採逐鍵,應為各鍵基數 × 1.
+- 單一擁有者:`src/md2html.mjs` 之模組層 `FONT_SIZE_BASES`(十鍵之基數,唯一定義處)、`FONT_SIZE_BASE_MAX`、`getFontSize(key)`(基數取自 `FONT_SIZE_BASES[key]`,不另傳)、`isScale`、`isSizeNum`.產品站點(基數乘 `fontSizeScale` 之處)只有 `getFontSize` 內之兩處(預設值與數字型之積)與 `isSizeNum`(乘積有限判定),經 `git grep --untracked -n "fontSizeScale" -- src` 全集盤點;`WMd2html` 不自行運算,只轉傳 `fontSizeScale` 與十鍵.
+- 已知限制:`fontSizeScale` 用 `isnum`,字串 `'0x10'`、`'0b11'`(依 JS 數字字串規則)仍被收並轉為 16、3(過去同,輸出不變);dspec 輸入參數之檢測機制 §7.2 建議 `isenum`/`rd.num`,本輪未改(待裁示).
+- 盤點指令:`git grep --untracked -nE "FONT_SIZE_BASE|fontSizeScale|getFontSize\(" -- src`;判準:基數字面(12、20、16、14、11、10)只出現在 `FONT_SIZE_BASES` 定義處與 README/JSDoc 文字,`getFontSize(` 十個呼叫皆只傳鍵名.
+- 測試:`test/unit-styleOptNum.test.mjs` 之 ④ 組(以 `nextUp(Number.MAX_VALUE / 20)` 為界之邊界案、前提測試、審計輸入清單〔1e308、'1e308'、MAX_VALUE、1e307、9e306〕與預設一致、最大合格倍率、`fontSizeScale:1e308` 配 `fontSizeH1:5`、debug 訊息與 info、`WMd2html` 路徑).指令:`npx mocha --no-parallel "test/unit-styleOptNum.test.mjs" --timeout 180000`.
 
 ## R-OPTREAD-01 選項只讀自有屬性,經 `getOptReader` 讀取(dspec V4、K3)
 
@@ -332,24 +362,53 @@
 - 盤點指令:`git grep --untracked -nE "title" -- src/WMd2html.mjs`,判準:`{title}` 取代來源只有一處、值經 `htmlEncode`;`htmlTemp` 之其他呼叫端提供內容原樣(刻意不檢查,同 R-IMGFD-01).
 - 測試:`test/unit-WMd2html-out.test.mjs`(11 種含特殊字元之檔名於預設模板與引號屬性之自訂模板;一般檔名(含中日韓)不變;Windows 無法建檔之名稱以 `fs.lstatSync`/`fs.readFileSync` 替身注入).指令:`npx mocha --no-parallel "test/unit-WMd2html-out.test.mjs" --timeout 180000`.
 
+## R-BOM-01 輸入 Markdown 開頭之 U+FEFF(BOM)只去一個,兩入口同一實作
+
+- 規則(2026-12-14,排程第 1035 項 MD-D1;使用端回報):`md2html(md)` 於 `marked.parse` 之前,`md` 為字串且 `md.charCodeAt(0) === 0xFEFF` 時去除該一個字元;其後之 U+FEFF(含第二個)與內文中者不動;非字串不處理(維持 marked 之原錯誤).`WMd2html` 以 `fs.readFileSync(fpIn, 'utf8')` 讀檔(utf8 解碼不去 BOM)後交 `md2html`,**不在檔案入口另去一次**:兩層各去一個會使檔案入口去兩個、字串入口去一個,行為不一;單一實作在 `md2html`.以碼點判定,原始碼不含隱形字元(測試以 `String.fromCharCode(0xFEFF)` 建構).
+- why:BOM 使首行之 `# 第一章` 之 `#` 不在行首,成為 `<p> # 第一章</p>`(Windows 記事本與部分匯出工具存檔常帶 BOM).
+- 已知限制:`WMd2html` 於把 `md` 交 `md2html` 之前,`getPretitle`、`cvItemNum`(圖、表編號)、`phImg` 之檢查皆對含 BOM 之原字串運算;BOM 只在檔案第一個字元,僅當第一行本身即為 `pretitle` 標記或圖表題時才可能受影響(標記以其後一列取值、圖表題以「圖n」計),未改.
+- 盤點指令:`git grep --untracked -nE "0xFEFF|FEFF|readFileSync\(fpIn" -- src`;判準:`0xFEFF` 只在 `src/md2html.mjs` 一處(`marked.parse` 之前),`WMd2html.mjs` 讀檔處無 BOM 處理.
+- 站點全集與判準:
+
+| 入口 | 輸入 | 判準 |
+|---|---|---|
+| `md2html`(字串) | 開頭一個 BOM | 去除,首行標題成為標題 |
+| `md2html` | 開頭兩個以上 BOM | 只去第一個,其餘不動(其後之 BOM 使行首非標記,同修前之該字元) |
+| `md2html` | 內文中之 BOM | 不動 |
+| `md2html` | 非字串 | 不處理(維持原錯誤) |
+| `WMd2html`(檔案) | 檔首有 BOM(utf8 編碼之 EF BB BF) | 與字串入口同結果(逐位相同之輸出內容),有測試 |
+
+- 測試:`test/unit-inputGuard.test.mjs` 之 BOM 組(字串與檔案入口、只去一個、中間 BOM、兩入口對等、非字串〔`undefined`、`null`、數字、物件、陣列〕維持 marked 之原訊息且非 `TypeError`).指令:`npx mocha --no-parallel "test/unit-inputGuard.test.mjs" --timeout 180000`.
+
+## R-FPOUT-01 `WMd2html` 之 `fpOut` 須於任何轉換之前檢查
+
+- 規則(2026-12-14,排程第 1035 項 MD4):`fpOut` 須為可寫入之檔案路徑字串,以 wsemi `chkPath(fpOut, 'fpOut', { file: true })` 判定(單一實作,與 `rd.strictPath` 共用 `_chkPathMsg`);非空字串、不含 NUL、不以 `/` 或 `\` 結尾、最末段不為 `.`／`..`、不為根(磁碟根、UNC 分享根)、不為 `\\.\` 裝置命名空間;不合者於**任何轉換之前**回傳 `Promise.reject(<說明字串>)`(字串 reject,同 `fpIn does not exist` 之風格),訊息 `invalid fpOut: must be a non-empty string`、`…must not contain a NUL character`、`…must be a file path`,不含傳入之值(dspec V19、V20).置於 `fpIn` 存在檢查之後(兩者皆無效時先報 `fpIn`);**無條件**:有給 `funProcFpOut` 時此處仍須有效,`funProcFpOut` 回傳之路徑不另檢查(寫入時由 fs 處理).
+- why:過去不檢查,無效之 `fpOut`(`undefined`、`null`、非字串、空字串、含 NUL)要等整個轉換完才於 `fs.writeFileSync` 拋出與 `fpOut` 無關之 `TypeError`／`ENOENT`,缺圖等其他錯誤且先於此現身,肇因難辨;以分隔字元結尾之路徑(`x/`)於 Windows 過去寫出無結尾分隔字元之檔(實測).
+- 行為變更(需裁示,見 state):`fpOut` 給 `undefined`/`null`/空字串而由 `funProcFpOut` 回傳實際路徑者,過去可行,現被拒;下游自有套件(w-md2docx `src/cvMdTo.mjs:164`、`src/cvMdToDocx.mjs:142`)恆傳非空之絕對路徑,不受影響.
+- 盤點指令:`git grep --untracked -nE "chkPath|fpOut" -- src/WMd2html.mjs`;判準:`chkPath(fpOut` 恰 1 處,位於 `fsIsFile(fpIn)` 檢查之後、任何 `fs`／轉換呼叫之前;`fs.writeFileSync(fpOut` 之前無其他對 `fpOut` 之改寫(除 `funProcFpOut`).
+- 測試:`test/unit-inputGuard.test.mjs` 之 fpOut 組(無效值表含精確訊息、先於轉換〔缺圖時仍報 `fpOut`、`funProcFpOut` 不被呼叫〕、有效形態、`fpIn` 不存在與非字串之固定訊息不帶路徑).指令同上.
+- `fpIn` 之訊息(2026-12-14 主控複審時改):不存在(含非字串)一律 `Promise.reject('fpIn does not exist')`,不回顯路徑(dspec V20、K9;與 w-md2docx 之 `'fpInMd does not exist'` 同).盤點指令:`git grep -n "does not exist" -- src`;判準:`WMd2html.mjs` 恰 1 處且為固定字串,無 `${fpIn}`.
+
 ## R-TEST-01 測試清單與基準檔重產規則
 
 | 測試檔 | 涵蓋 | 條數 |
 |---|---|---|
 | `test/unit-imgPath.test.mjs` | 本機圖片引用:路徑模式、缺圖 reject、base64 總量上限、原始 `<img>` 之 `src` 屬性解析(R-IMGREF-01) | 45(+1 pending) |
-| `test/md2html.test.mjs` | DOM 後處理(display:none、data-for=br/tab、逐欄樣式、linkBlank、表格置中) 13 條;表格標記擴充 35 條(R-TABLE-01、R-CODEFONT-01:行內 code 字級 8、逐欄樣式依邏輯欄 5、合併儲存格 22);圖片屬性值逸出 6 條(R-ATTR-01) | 54 |
+| `test/md2html.test.mjs` | DOM 後處理(display:none、data-for=br/tab、逐欄樣式、linkBlank、表格置中) 13 條;表格標記擴充 35 條(R-TABLE-01、R-CODEFONT-01:行內 code 字級 8、逐欄樣式依邏輯欄 5、合併儲存格 22);圖片屬性值逸出 7 條(R-ATTR-01;2026-12-14 補 1 條審計輸入:alt 與 title 皆含雙引號且其後有文字) | 55 |
 | `test/genNumForPicAndTab.test.mjs` | 圖表自動編號與交叉引用 | 4 |
 | `test/unit-genNumRefs.test.mjs` | 圖表名取法(單行/多行)與未解析引用警告(R-FIGREF-01) | 17 |
 | `test/WMd2html.test.mjs` | report.md 全文逐字比對 `test/reportTrue.html`(現狀指紋;4.1.3、4.1.4 為表格標記之範例,與 `examples/ex-md2html.html` 同步,R-EXAMPLE-01) | 1 |
 | `test/unit-md2html-deps.test.mjs` | 依賴契約:KaTeX(CSS 版本、行內、區塊、nonStandard、throwOnError、含中文與字型外符號之公式不因 strict 變錯誤呈現,見 R-KATEX-01)、highlight(已知/未知/未指定語言)、footnote 屬性、marked renderer 與 async walkTokens、DOMPurify(on*、script/iframe、javascript:、`<style>` 移除與其邊界,見 R-SANITIZE-01)、WMd2html(CSS、`<style>` 移除、Footnotes 標題隱藏、圖片轉 base64) | 26 |
 | `test/unit-md2html-jsdom.test.mjs` | jsdom 依賴契約(R-JSDOM-01):table 置中時 style 宣告不改寫與 display 覆寫、預設選項下建構子回傳即完整解析、rowSpan/colSpan 夾限、含 script/外部資源之模板之未解析引用警告、宣告主版號與已安裝一致、1000 層巢狀 | 27 |
-| `test/unit-imgFdLimit.test.mjs` | `opt.imgFdLimit` 限定輸出中可載入資源之來源(R-IMGFD-01):無效值與讀取拋錯、非一般物件之 opt、未給時行為不變、允許之引用(夾內本機圖、`data:`、空值、錨點)、拒絕之引用(兩模式;不存取網路分享與其他磁碟)、原始碼掃描不到而由輸出 DOM 抓到之寫法、`<img>` 之 src 以外之參照(各屬性與 CSS)、佔位符與屬性值之邊界、時機與訊息、junction 實體位置判定、md 圖屬性值不成為元素(R-ATTR-01) | 181 |
+| `test/unit-imgFdLimit.test.mjs` | `opt.imgFdLimit` 限定輸出中可載入資源之來源(R-IMGFD-01):無效值與讀取拋錯、非一般物件之 opt、未給時行為不變、允許之引用(夾內本機圖、`data:`、空值、錨點)、拒絕之引用(兩模式;不存取網路分享與其他磁碟)、原始碼掃描不到而由輸出 DOM 抓到之寫法、`<img>` 之 src 以外之參照(各屬性與 CSS)、佔位符與屬性值之邊界、時機與訊息、junction 實體位置判定、md 圖屬性值不成為元素(R-ATTR-01);2026-12-14 起另有純空白與含 NUL 之固定訊息、相對路徑與含空白之路徑照常收下(`rd.strictPath`) | 184 |
 | `test/unit-styleOpt.test.mjs` | 樣式類選項值之格式(R-STYLEOPT-01) | 56 |
-| `test/unit-styleOptNum.test.mjs` | 字型大小之數字值(① 十鍵、換算、無效數字、debug 提示、`WMd2html` 路徑)與字型族引號(③ 完整引號字串放行、引號只包一部分者包單引號同修前)(R-STYLEOPT-01) | 42 |
+| `test/unit-styleOptNum.test.mjs` | 字型大小之數字值(① 十鍵、換算、無效數字、debug 提示、`WMd2html` 路徑)與字型族引號(③ 完整引號字串放行、引號只包一部分者包單引號同修前)(R-STYLEOPT-01);④ `fontSizeScale` 與各鍵基準之積須為有限數(R-FONTSCALE-01:邊界前提、審計輸入、最大有效倍率、debug 提示、`WMd2html` 路徑,2026-12-14 新增 7 條) | 49 |
+| `test/unit-inputGuard.test.mjs` | 入口之兩項檢查(2026-12-14):開頭 BOM(R-BOM-01:字串入口與檔案入口、只去一個、中間 BOM 不動、兩入口對等、非字串維持 marked 原錯誤)與 `fpOut` 入口檢查(R-FPOUT-01:無效值表含精確訊息、先於轉換、`funProcFpOut` 不被呼叫、有效形態、`fpIn` 不存在訊息不變;必須拒絕之路徑一律落在測試暫存夾內) | 31 |
+| `test/unit-cellCodeFont.test.mjs` | 未標記之表格內 `code` 繼承所在 th/td 之 inline 字級(R-TABLE-02:md 表格、手寫 html 表格、th 與 td、巢狀、自帶 style 優先、不繼承行高、標記表不重複處理、無字級者不變) | 15 |
 | `test/unit-optReader.test.mjs` | `opt` 只讀自有屬性(R-OPTREAD-01):`md2html`／`WMd2html` 逐站點、debug 提示與 `unreadable`、21 鍵透傳、不可列舉之自有樣式鍵、樣式鍵 getter 拋錯之 debug 提示 | 92 |
 | `test/unit-WMd2html-out.test.mjs` | `<title>` 逸出(R-TITLE-01)與未解析引用警告之輸出通道(R-FIGREF-01:預設只印筆數、`funLog`、拋錯／rejection／自設 `Symbol.toStringTag` 之 Promise／`then` 拋錯皆忽略、檢查失敗路徑) | 33 |
 
-- 指令:`npm test`(2026-12-12 修正輪[排程第 1090 項]後為 578 passing、1 pending、0 failing,連跑兩次相同[基準 411;外審前 562;外審後補 9 案為 571,即 `unit-styleOptNum` 6、`unit-optReader` 2、`unit-WMd2html-out` 1;機械變異存活補 7 案為 578,皆在 `unit-styleOptNum`];該輪新增或修改之六檔共 267 案,對 HEAD 修前版 134 紅/133 綠[綠者為對照案與行為保持案];2026-12-11 樣式類選項值之格式限制後為 411 passing、1 pending[`unit-styleOpt` 56];同日稍早 `opt.imgFdLimit` 擴及全部可載入資源之參照與屬性值逸出後為 342 passing、1 pending[`unit-imgFdLimit` 168、`md2html.test` 54;R-IMGFD-01、R-ATTR-01];同日稍早 `unit-imgFdLimit` 114 條時為 282 passing、1 pending;2026-11-14 jsdom 30.1.3 → 31.0.0 升版與 R-JSDOM-01 新增 27 條後為 168 passing、1 pending,升版前後既有 141 條皆綠[修前 jsdom 30.1.3 與升版後 31.0.0 配未調適 src 各為 141 passing、1 pending、0 failing];2026-11-09 之 R-KATEX-01 新增 3 條後為 141 passing、1 pending[見 state.md];同日稍早為 138 passing、1 pending,其中 `md2html.test.mjs` 48 條[13+35];2026-10-31 為 103 passing、1 pending,其中 `unit-imgPath` 45 條、其餘各檔合計 58 條[13+4+17+1+23];2026-10-29 為 76 passing、1 pending[`unit-imgPath` 之 `"` 路徑,Windows 無法建檔],加 `unit-imgPath` 21 條;2026-10-25 為 58 passing;2026-10-11 為 41,加 `unit-genNumRefs` 17 條).`test/report.md` 第 140 行標題含正文 `{n}`,`test/WMd2html.test.mjs` 轉換時會多印一行警告(屬實:該 `{n}` 對不上任何圖表名),不影響逐字比對.
+- 指令:`npm test`(2026-12-14 修正輪[排程第 1035、1090 f、374、1146 項]後為 635 passing、1 pending、0 failing[基準 578;新增 57 案:`unit-inputGuard` 31、`unit-cellCodeFont` 15、`unit-styleOptNum` +7、`unit-imgFdLimit` +3、`md2html.test` +1;pending 同前,為 `unit-imgPath` 路徑含 `"` 之案];2026-12-12 修正輪[排程第 1090 項]後為 578 passing、1 pending、0 failing,連跑兩次相同[基準 411;外審前 562;外審後補 9 案為 571,即 `unit-styleOptNum` 6、`unit-optReader` 2、`unit-WMd2html-out` 1;機械變異存活補 7 案為 578,皆在 `unit-styleOptNum`];該輪新增或修改之六檔共 267 案,對 HEAD 修前版 134 紅/133 綠[綠者為對照案與行為保持案];2026-12-11 樣式類選項值之格式限制後為 411 passing、1 pending[`unit-styleOpt` 56];同日稍早 `opt.imgFdLimit` 擴及全部可載入資源之參照與屬性值逸出後為 342 passing、1 pending[`unit-imgFdLimit` 168、`md2html.test` 54;R-IMGFD-01、R-ATTR-01];同日稍早 `unit-imgFdLimit` 114 條時為 282 passing、1 pending;2026-11-14 jsdom 30.1.3 → 31.0.0 升版與 R-JSDOM-01 新增 27 條後為 168 passing、1 pending,升版前後既有 141 條皆綠[修前 jsdom 30.1.3 與升版後 31.0.0 配未調適 src 各為 141 passing、1 pending、0 failing];2026-11-09 之 R-KATEX-01 新增 3 條後為 141 passing、1 pending[見 state.md];同日稍早為 138 passing、1 pending,其中 `md2html.test.mjs` 48 條[13+35];2026-10-31 為 103 passing、1 pending,其中 `unit-imgPath` 45 條、其餘各檔合計 58 條[13+4+17+1+23];2026-10-29 為 76 passing、1 pending[`unit-imgPath` 之 `"` 路徑,Windows 無法建檔],加 `unit-imgPath` 21 條;2026-10-25 為 58 passing;2026-10-11 為 41,加 `unit-genNumRefs` 17 條).`test/report.md` 第 140 行標題含正文 `{n}`,`test/WMd2html.test.mjs` 轉換時會多印一行警告(屬實:該 `{n}` 對不上任何圖表名),不影響逐字比對.
 - 基準檔重產:`test/reportTrue.html` 僅在依賴升版造成之預期差異時重產;先列預期差異,以腳本逐行驗證差異僅限預期項目,經使用者授權才覆蓋.2026-10-07 重產,差異 3 行(KaTeX CSS 版本、base/strut/sizing 改名).2026-11-09 重產(主控授權,Gitea #112、#113):分兩階段驗證——① report.md 不動、僅 styleDef 增列行內 code 規則(R-CODEFONT-01),輸出差異為單一處純新增 36 行(0 刪除);② report.md 新增 4.1.3、4.1.4 兩節範例後,與修前之總差異為兩處純新增(styleDef 36 行、新增兩節 65 行,0 刪除),其餘 459 行逐字不變.重產指令:以 `test/WMd2html.test.mjs` 相同選項(`imgWidthMax:'500px'`)對 `test/report.md` 呼叫 `WMd2html` 寫至暫存路徑,與現行 `reportTrue.html` 以 `git diff --no-index -U0` 比對,確認僅新增後覆蓋.
 
 ## 已知限制
@@ -360,13 +419,14 @@
 - md2html 與 WMd2html 不對稱(範圍外,未修):隱藏 Footnotes 標題與 li 間距只在 `src/WMd2html.mjs` 處理,瀏覽器端會顯示「Footnotes」標題;WMd2html 以字串取代 `<li>` 加間距,不涵蓋帶屬性之 `<li id="...">`(註腳項目).
 - `toolg/gDistRollup.mjs` 之 `getFiles` import 未使用(eslint no-unused-vars,既有).
 - `test/genNumForPicAndTab.test.mjs` 以 `./tmp` 為測試暫存(全域規範應為 `test/_tmp/`,既有).
-- 2026-12-12 修正輪之範圍外觀察(未修):①預設路徑之 `12*fontSizeScale` 於 `fontSizeScale` 趨近 1e308 時得 `Infinitypt`(`fontSizeScale` 之格式只要求有限且大於等於 0,乘積溢位未判;數字值之路徑已判 `Number.isFinite(v*scale)`);②`<textarea>`/`<title>` 文字內之 md 圖於未給 `imgFdLimit` 時照填圖檔路徑或 base64(裁示 ⑤ 不改);③預設警告通道維持 `console.log`(不改 `console.warn`).
-- 表格標記(R-TABLE-01、R-CODEFONT-01)之已知限制:①巢狀表只處理外層之邏輯欄與合併;②合併以 `innerHTML` 比對,同字而行內 code 樣式因欄而異者不合併;③超出區段末列之 rowspan 截至區段末列(依 HTML 表格模型,未以瀏覽器實測);④raw html 之 div/span 內之 code 與手寫 `style` 設字級之元素內之 code 不在 styleDef 之 code 規則內(見 R-CODEFONT-01 站點表);⑤Word 實測僅 Word 16 與 w-html2docx 1.0.49 一組.
+- 2026-12-12 修正輪之範圍外觀察:①預設路徑之 `12*fontSizeScale` 於 `fontSizeScale` 趨近 1e308 時得 `Infinitypt`——**2026-12-14 已修**(R-FONTSCALE-01);②`<textarea>`/`<title>` 文字內之 md 圖於未給 `imgFdLimit` 時照填圖檔路徑或 base64(裁示 ⑤ 不改,未修);③預設警告通道維持 `console.log`(不改 `console.warn`,未修).
+- 表格標記(R-TABLE-01、R-CODEFONT-01)之已知限制:①巢狀表只處理外層之邏輯欄與合併;②合併以 `innerHTML` 比對,同字而行內 code 樣式因欄而異者不合併;③超出區段末列之 rowspan 截至區段末列(依 HTML 表格模型,未以瀏覽器實測);④raw html 之 div/span 內之 code 與 th/td 以外以手寫 `style` 設字級之元素內之 code 不在 styleDef 之 code 規則內(見 R-CODEFONT-01 站點表;th/td 者自 2026-12-14 起依 R-TABLE-02 繼承字級);⑤Word 實測僅 Word 16 與 w-html2docx 1.0.49 一組.
 
 ## 破壞性變更紀錄
 
 | 日期 | 變更 | 影響 |
 |---|---|---|
+| 2026-12-14 | 修正輪(主控排程第 1035、1090 f、374、1146 項;使用端回報):①`md2html`、`WMd2html` 皆去除輸入開頭之一個 U+FEFF(R-BOM-01);②`fontSizeScale` 須使最大基數之積為有限數,否則視為無效取預設 1(R-FONTSCALE-01);③`WMd2html` 之 `fpOut` 於轉換之前以 `chkPath(file:true)` 檢查,無效者字串 reject(R-FPOUT-01);④`imgFdLimit` 改以 `rd.strictPath` 讀,含 NUL 者拒收、純空白訊息改為 `must be a non-blank string`(R-IMGFD-01);⑤未標記之表格內 `<code>` 繼承所在 th/td 之 inline `font-size`(R-TABLE-02);⑥README `data-merge-v` 措辭;⑦`fpIn` 不存在之訊息由 `fpIn[<路徑>] does not exist` 改為固定之 `fpIn does not exist`(R-FPOUT-01 末條;主控複審時改) | **輸出變更**:①帶 BOM 之輸入首行標題由 `<p> # …</p>` 變為 `<h1>`;②`fontSizeScale` 大於約 8.98e306 者過去預設字級為 `Infinitypt`,現取倍率 1;⑤手寫 `style` 設 `font-size` 之 th/td 內之 `<code>`(含 `pre code`)改帶該字級,無此寫法之表輸出不變;**行為變更**:③`fpOut` 為 `undefined`/`null`/非字串/空字串/含 NUL/以分隔字元結尾/最末段為 `.` 或 `..`/根者過去於轉換後才失敗(或寫出無結尾分隔字元之檔),現於轉換之前字串 reject(`fpOut` 空而由 `funProcFpOut` 回傳實際路徑者過去可行,現被拒;自有下游 w-md2docx 恆傳非空絕對路徑);④含 NUL 之 `imgFdLimit` 過去通過檢查,現固定訊息 reject,純空白者之訊息改為 `must be a non-blank string`;未涉上列之輸入與輸出逐位相同(`test/WMd2html.test.mjs` 對 `reportTrue.html` 比對通過;與修前對拍 41 案 24 同、17 為上述預期差異、0 非預期) |
 | 2026-12-12 | 修正輪(主控排程第 1090 項,裁示 ①②③④⑥;⑤ 不改):①`fontSizeDef`、`fontSizeH1`~`H6`、`fontSizeP`、`fontSizeTab`、`fontSizeCode` 收有限正數(輸出 `n*fontSizeScale+fontSizeUnit`);②`WMd2html` 之 `<title>` 逸出 `& < > " ' \``;③已帶引號之 `fontFamilies` 項不再包第二層;④`md2html`、`WMd2html` 讀 `opt` 改經 `getOptReader`(只讀一般物件之自有屬性,不再走原型鏈;無效鍵取預設並於 `opt.debug` 時提示);⑥未解析引用警告預設只印筆數、原文經 `opt.funLog`(R-STYLEOPT-01、R-TITLE-01、R-OPTREAD-01、R-FIGREF-01) | **輸出變更**:①過去被忽略之數字值(如 `fontSizeH1: 30` 得 `20pt`)自此生效(`30pt`),只有傳數字者受影響;②檔名含上述符號者之 `<title>`(與自訂模板之 `{title}`)由原樣改為數字字元參照,一般檔名不變;③字型項本身為完整引號字串(或逗號分隔之多個)者由 `''…''` 之無效 CSS 改為有效宣告(引號只包一部分者仍包單引號,同修前);**行為變更**:④原型鏈上之選項(`Object.prototype.x`、類別實例之繼承屬性)與非一般物件之 `opt`(類別實例、陣列、函數)不再被讀取——只影響以繼承屬性傳選項者(`imgFdLimit` 之非一般物件拒絕自 2026-12-11 已有);`opt.debug` 對 `linkBlank`、`tableHorizontalAlignmentCenter`、`mergeStyle`、`funWalkTokens`、`htmlTemp`、`imgConvertToBase64`、`funProcFpOut` 之無效值新增提示(輸出不變);⑥預設之 console 訊息不再含 md 原文(只有筆數),須取得原文者傳 `funLog` 讀 `info.names`;`test/report.md` 之 `{n}` 警告之訊息由 `warning: 1 reference(s) match no figure/table name: {n}` 改為不含 `: {n}`;未給選項之其他輸出逐位相同(`test/WMd2html.test.mjs` 對 `reportTrue.html` 比對通過) |
 | 2026-11-14 | jsdom 30.1.3 → 31.0.0(R-JSDOM-01;由外部依賴升級原則觸發,使用端無對應 Gitea 編號):canvas 後端、CSS 引擎、HTML 解析非同步三項破壞性變更;`tableHorizontalAlignmentCenter` 改以字串附加 `display: inline-table;`,不再經 `el.style` 賦值 | Node 下限不變(`^22.22.2 \|\| ^24.15.0 \|\| >=26.0.0`);本套件未用 canvas、`getComputedStyle`、`runScripts`、`resources`、`readyState`;**行為變更一處**:md 內手寫帶 `style` 之 `<table>` 且啟用置中者,其 style 屬性文字改為使用者所寫之原樣(過去為 jsdom 序列化形態,如 `width: 100%;`、`#666`→`rgb(102, 102, 102)`),宣告語意不變,過去被丟棄之宣告(大寫屬性名、`mso-*`、`filter`、不合法者)現保留;未帶 style 之 table、其他輸出逐字不變(等價比對 md 414 筆之修前修後差異 102 筆中,97 筆僅 `<table style>` 屬性值不同、5 筆為 6000 層巢狀邊界之堆疊雜訊[兩版上限相同],見 R-JSDOM-01);新增依賴 bcp-47、bcp-47-match、parse5-parser-stream,移除 css-tree、@asamuzakjp/*、@csstools/* 等 |
 | 2026-11-09 | 表格標記擴充(R-TABLE-01、R-CODEFONT-01;Gitea #112、#113):styleDef 增列行內 code 依所在元素之字級;標記表內 code 繼承儲存格字級行高、`data-style-code`;逐欄樣式於有 rowspan/colspan 之表改依邏輯欄;新增 `data-merge-h`、`data-merge-v`、`data-merge-keep` | 新增屬性,未使用者不受影響;未使用新屬性且無 rowspan/colspan 之表輸出逐位元組不變(差異比對 180 份 + repo 既有 md 6 份,含 code 者僅差 `<code style>`);行為變更三處:①styleDef 多 36 行(`mergeStyle:true` 之 `<style>` 同);②元素以手寫 `style` 設字級者,其內行內 code 於瀏覽器改採該元素種類之 `fontSize*`;③有 rowspan/colspan 之表之逐欄樣式由「該列第 n 個」改為邏輯欄(過去錯欄/漏套者自此正確).下游 w-md2docx/w-html2docx 不需改(轉 docx 實測 13 項皆符) |

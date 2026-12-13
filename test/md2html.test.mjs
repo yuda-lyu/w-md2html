@@ -780,4 +780,13 @@ describe('md2html 圖片之屬性值逸出', function() {
         assert.strict.deepEqual(await imgs('![&amp;a](in.png "t &quot;q&quot; &amp; r")'), [{ src: 'in.png', alt: '&a', title: 't "q" & r', style: '' }])
     })
 
+    //審計輸入(說明文字與title皆含雙引號, 其後仍有文字): 過去 alt="他說"、title="標題", 其後文字遺失
+    it('alt與title皆含雙引號且其後有文字: 完整保留, 輸出之屬性值逸出為&quot;', async function() {
+        let md = '![他說"好"後文](a.png \'標題"後\')'
+        assert.strict.deepEqual(await imgs(md), [{ src: 'a.png', alt: '他說"好"後文', title: '標題"後', style: '' }])
+        let out = await conv(md)
+        assert.strict.equal(out.includes('alt="他說&quot;好&quot;後文"'), true)
+        assert.strict.equal(out.includes('title="標題&quot;後"'), true)
+    })
+
 })

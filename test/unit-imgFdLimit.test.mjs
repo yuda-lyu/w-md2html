@@ -21,6 +21,8 @@ describe('unit-imgFdLimit 限定圖片來源資料夾(opt.imgFdLimit)', function
     let dataUrl = `data:image/png;base64,${png1.toString('base64')}`
 
     let msgOpt = 'invalid opt.imgFdLimit: must be a non-empty string'
+    let msgBlank = 'invalid opt.imgFdLimit: must be a non-blank string'
+    let msgNul = 'invalid opt.imgFdLimit: must not contain a NUL character'
     let msgNo = (n) => `${n} resource reference(s) are not allowed by opt.imgFdLimit`
 
     let put = (fp) => {
@@ -121,14 +123,42 @@ describe('unit-imgFdLimit 限定圖片來源資料夾(opt.imgFdLimit)', function
     describe('選項值之檢查', function() {
 
         //規格: 給了而非字串, 或trim後為空 → reject, 固定訊息, 不含值
-        it('非字串或trim後為空者reject固定訊息, 不寫出輸出檔', async function() {
+        it('非字串或空字串者reject固定訊息, 不寫出輸出檔', async function() {
             let c = mk('bad-value')
-            let bads = [0, 1, NaN, true, false, '', '   ', '\t\r\n', {}, [], [c.job], { fd: c.job }, () => c.job, Object(c.job), Symbol('x'), 10n]
+            let bads = [0, 1, NaN, true, false, '', {}, [], [c.job], { fd: c.job }, () => c.job, Object(c.job), Symbol('x'), 10n]
             for (let v of bads) {
                 let r = await run(c, '![a](in.png)', { imgFdLimit: v })
                 assert.ok(r.msg === msgOpt, `msg for ${typeof v}`)
                 assert.ok(r.outExists === false, `no output for ${typeof v}`)
             }
+        })
+
+        //規格(經wsemi getOptReader之rd.strictPath, nonBlank): 純空白(trim後為空)reject, 訊息為non-blank(過去與空字串同為non-empty)
+        it('純空白字串reject固定訊息(non-blank), 不寫出輸出檔', async function() {
+            let c = mk('bad-blank')
+            for (let v of ['   ', '\t\r\n', String.fromCharCode(0x3000), String.fromCharCode(0xA0) + ' ']) { //全形空白與不換行空白以碼點建構, 避免原始碼出現隱形字元
+                let r = await run(c, '![a](in.png)', { imgFdLimit: v })
+                assert.ok(r.msg === msgBlank, `msg for ${JSON.stringify(v)}`)
+                assert.ok(r.outExists === false, `no output for ${JSON.stringify(v)}`)
+            }
+        })
+
+        //規格(收緊, 經rd.strictPath): 含NUL之路徑reject固定訊息(不含值); 過去不檢查, 於其後之fs呼叫才拋出含路徑之原生錯誤
+        it('含NUL字元之路徑reject固定訊息(不含值), 不寫出輸出檔', async function() {
+            let c = mk('bad-nul')
+            for (let v of [`${c.job}\0x`, '\0', `a\0${c.job}`]) {
+                let r = await run(c, '![a](in.png)', { imgFdLimit: v })
+                assert.ok(r.msg === msgNul, `msg for ${JSON.stringify(v).length}`)
+                assert.ok(r.outExists === false, 'no output')
+            }
+        })
+
+        //前後有空白但trim後非空之路徑照舊收下(經path.resolve; 不trim): 回歸護欄
+        it('相對路徑與含空白之路徑照常收下', async function() {
+            let c = mk('ok-forms')
+            let rel = path.relative(process.cwd(), c.job)
+            assert.ok((await run(c, '![a](in.png)', { imgFdLimit: rel })).msg === null)
+            assert.ok((await run(c, '![a](in.png)', { imgFdLimit: c.job })).msg === null)
         })
 
         //規格: 讀取即拋錯之鍵亦為無效(不外洩原錯誤)

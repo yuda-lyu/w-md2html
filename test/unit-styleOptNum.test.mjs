@@ -228,6 +228,87 @@ describe('unit-styleOptNum 字型大小數字與字型族引號', function() {
 
     })
 
+    //④ fontSizeScale之上限: 預設為「各鍵基準 × fontSizeScale」接單位, 積溢位(非有限數)時不得寫出Infinity
+    //  規格(同數字型fontSizeH1等「與fontSizeScale之積須為有限數」之判準): fontSizeScale須使最大之基準(h1之20)乘倍率仍為有限數, 否則視為不合格式、倍率改用預設1(opt.debug時提示)
+    //  過去: fontSizeScale為1e308時 h1得 `font-size: Infinitypt`(非有限之倍率已拒, 但有限而積溢位者未檢)
+    describe('④ fontSizeScale: 與各鍵基準之積須為有限數(預設路徑之溢位)', function() {
+
+        let MAX = Number.MAX_VALUE
+        let bad = (css) => /Infinity|NaN/.test(css)
+
+        //下一個較大之double
+        let nextUp = (x) => {
+            let b = new BigUint64Array(1)
+            let f = new Float64Array(b.buffer)
+            f[0] = x
+            b[0] += 1n
+            return f[0]
+        }
+
+        //有效之上界: 20(最大基準)乘之仍為有限數; 其下一個double乘20溢位(測試前提, 見下)
+        let okMax = MAX / 20
+        let overMin = nextUp(okMax)
+
+        it('前提: 上界乘最大基準為有限數, 其下一個double乘之為Infinity(不成立即邊界案失去鑑別力)', function() {
+            assert.strict.equal(Number.isFinite(20 * okMax), true)
+            assert.strict.equal(20 * overMin, Infinity)
+            assert.strict.equal(Number.isFinite(12 * overMin), true) //較小之基準仍為有限: 邊界須依最大基準, 不依單一鍵
+        })
+
+        it('審計輸入: fontSizeScale為1e308時不寫出Infinity, 倍率取預設(輸出同未給)', async function() {
+            let base = await def({})
+            for (let v of [1e308, '1e308', MAX, 1e307, '1e307', 9e306, overMin]) {
+                let css = await def({ fontSizeScale: v })
+                assert.strict.equal(bad(css), false, String(v))
+                assert.strict.equal(css, base, String(v))
+            }
+        })
+
+        it('最大有效倍率(最大基準乘之仍為有限數)照用, 各鍵皆為有限數', async function() {
+            for (let [i, key] of sizeKeys.entries()) {
+                assert.strict.equal(Number.isFinite(sizeBase[i] * okMax), true, key)
+                await assertDecl({ fontSizeScale: okMax }, sizeSels[key], `font-size: ${sizeBase[i] * okMax}pt;`)
+            }
+            let css = await def({ fontSizeScale: okMax })
+            assert.strict.equal(bad(css), false)
+        })
+
+        it('較大之有效倍率(8e306)與字串寫法照用', async function() {
+            await assertDecl({ fontSizeScale: 8e306 }, sizeSels.fontSizeH1, `font-size: ${20 * 8e306}pt;`)
+            await assertDecl({ fontSizeScale: '8e306' }, sizeSels.fontSizeDef, `font-size: ${12 * 8e306}pt;`)
+        })
+
+        it('倍率溢位而改用預設1後, 數字型之鍵以倍率1計(不因倍率溢位而取預設)', async function() {
+            await assertDecl({ fontSizeScale: 1e308, fontSizeH1: 5 }, sizeSels.fontSizeH1, 'font-size: 5pt;')
+            await assertDecl({ fontSizeScale: 1e308, fontSizeH1: 5 }, ['.md h2'], 'font-size: 16pt;')
+        })
+
+        it('opt.debug: 溢位之倍率提示一次(含鍵名與預設之描述, 不含值)', async function() {
+            getOptReader.resetWarned()
+            let msgs = []
+            await md2html('x', { fontSizeScale: 1e308, debug: true, funLog: (msg, info) => msgs.push([msg, info]) })
+            assert.strict.equal(msgs.length, 1)
+            let [msg, info] = msgs[0]
+            assert.strict.equal(msg.startsWith('[w-md2html md2html] invalid opt.fontSizeScale: must be a non-negative finite number'), true, msg)
+            assert.strict.equal(msg.endsWith(', using default 1'), true, msg)
+            assert.strict.equal(msg.includes('1e308') || msg.includes('e+308'), false, msg)
+            assert.strict.deepEqual(info, { fn: 'w-md2html md2html', reason: 'invalid', key: 'fontSizeScale' })
+        })
+
+        it('WMd2html: 審計輸入經轉檔路徑, 輸出之h1不含Infinity', async function() {
+            let job = path.join(fdBase, 'scale')
+            fs.rmSync(job, { recursive: true, force: true })
+            fs.mkdirSync(job, { recursive: true })
+            fs.writeFileSync(path.join(job, 'in.md'), '# t\n\ntext\n', 'utf8')
+            let fpOut = path.join(job, 'out.html')
+            await WMd2html(path.join(job, 'in.md'), fpOut, { fontSizeScale: 1e308 })
+            let h = fs.readFileSync(fpOut, 'utf8')
+            assert.strict.equal(bad(h), false)
+            assert.strict.equal(h.includes('font-size: 20pt;'), true)
+        })
+
+    })
+
     after(function() {
         fs.rmSync(fdBase, { recursive: true, force: true })
     })

@@ -34,6 +34,17 @@ To view some examples for more understanding, visit examples:
 
 ## Upgrade Notes
 
+### Behavior changes after 1.1.82：開頭 BOM、`fpOut` 入口檢查、`fontSizeScale` 上限、`imgFdLimit` 拒收 NUL、表格內 `code` 字級、`fpIn` 訊息不帶路徑
+
+**行為變更**（使用端回報之缺陷修正；不保留舊行為）。未碰到下列情形者，輸出逐字不變。
+
+1. **開頭之 U+FEFF（BOM）去除一個再轉換**（`md2html`；`WMd2html` 以 UTF-8 讀檔後交 `md2html` 處理，兩入口行為相同）：過去 BOM 使首行之標題標記不在行首，`# 第一章` 成為 `<p> # 第一章</p>`。現只去除字串開頭之一個 U+FEFF；其後之 U+FEFF（含第二個）與內文中者不動，非字串之輸入不處理。**影響**：以 BOM 開頭之 md，首行之標題現成為標題。
+2. **`WMd2html` 之 `fpOut` 於轉換前檢查**：須為可寫入之檔案路徑字串（非空、不含 NUL 字元、不以 `/` 或 `\` 結尾、最末段不為 `.`／`..`、不為磁碟根或網路分享根），否則於任何轉換之前 reject 說明字串 `invalid fpOut: must be a non-empty string`、`invalid fpOut: must not contain a NUL character` 或 `invalid fpOut: must be a file path`（不含傳入之值，與 `fpIn does not exist` 同為字串 reject）。過去不檢查，無效值（`undefined`、`null`、非字串、空字串）要等轉換完才於寫檔時拋出與 `fpOut` 無關之 `TypeError`／`ENOENT`，缺圖等其他錯誤且先於此出現。**影響**：①`fpOut` 傳 `undefined`、`null` 或空字串而由 `funProcFpOut` 回傳實際路徑者，現直接 reject，須傳有效之 `fpOut`（`funProcFpOut` 仍可改寫之，其回傳之路徑不另檢查）；②傳入以分隔字元結尾之路徑（如 `./out/x.html/`）者，現 reject（Windows 下過去寫出一個無結尾分隔字元之檔案）。下游 `w-md2docx` 恆傳非空之絕對路徑，不受影響。
+3. **`fontSizeScale` 須使各預設字級為有限數**：現須為大於等於 0 之有限數，且與最大基數 20 之積為有限數（約 `Number.MAX_VALUE / 20`，即 `8.98e306` 以下）；過去 `1e308`、`Number.MAX_VALUE` 等值被收，預設字級輸出無效之 `font-size: Infinitypt`。超過者視為不合格式，改用預設 `1`（`opt.debug:true` 時提示）。**影響**：`fontSizeScale` 大於約 `8.98e306` 者，字級由 `Infinitypt` 改為預設；其餘值逐字不變（字串 `'0x10'`、`'0b11'` 等數字字串寫法仍照過去收）。
+4. **`opt.imgFdLimit` 改以 wsemi `rd.strictPath` 判定**：除原有之非字串、空字串（`must be a non-empty string`）與純空白（trim 後為空，含全形空白與不換行空白）仍 reject 外，含 NUL 字元者亦 reject `invalid opt.imgFdLimit: must not contain a NUL character`（過去通過檢查）；純空白之訊息由 `must be a non-empty string` 改為 `must be a non-blank string`。
+5. **未標記之表格內，`<code>` 繼承所在 th／td 之 inline `font-size`**：`data-for="tab"` 標記之表格自 1.1.21 起即如此（見 Behavior change after 1.1.21），原因同為 Word 匯入 html 時行內 `<code>` 不繼承儲存格字級；現 md 表格與手寫 html 表格（含其內之 `<pre><code>`）之 th／td 帶 inline `font-size` 者亦同，寫入其內 `<code>` 之 `style`（置於 `<code>` 自帶 style 之前，自帶者優先；只繼承 `font-size`，不含行高）。**影響**：手寫 `style="font-size:…"` 之儲存格內含 `<code>` 者，該 `<code>` 多一個 `font-size`（經 `w-html2docx` 轉 docx 後，程式碼之字級由表格預設字級改為儲存格字級）；儲存格無 inline `font-size` 者逐字不變。
+6. **`WMd2html` 之 `fpIn` 不存在時之訊息不帶路徑**：由 `fpIn[<路徑>] does not exist` 改為固定之 `fpIn does not exist`（`fpIn` 非字串者亦同），不回顯本機路徑。**影響**：以訊息比對或擷取其中路徑之使用端須改比對固定字串；下游 `w-md2docx` 於呼叫前自行檢查輸入檔，不受影響。
+
 ### Breaking changes after 1.1.80：字型大小數字、`<title>` 逸出、字型族引號、`opt` 之讀取與警告輸出
 
 **行為變更**（`md2html`／`WMd2html`）。未給下列相關選項者，產出之 HTML（含 `styleDef`）除第 2 項（檔名含特殊字元者）外逐字不變；第 5 項為診斷訊息（console 或 `funLog`），不屬輸出。
@@ -57,7 +68,7 @@ To view some examples for more understanding, visit examples:
 | `tableBorderColor` | `#` 加 3、4、6 或 8 位十六進位；`rgb()`、`rgba()`、`hsl()`、`hsla()`（括號內僅數字、逗號、小數點、`%`、空白）；僅英文字母之色名 | `#666` |
 | `fontFamilies` | 非空陣列，各項僅含 Unicode 字母與數字、空白（含 tab 與全形空白，不含換行）、`-`、`_`、`,` 與成對之單或雙引號；不含引號之項目寫入時外包單引號，整項即完整引號字串（或以逗號分隔之多個）之項目（如 `'Times New Roman'`）照原樣，引號只包住一部分者仍外包單引號（after 1.1.80） | 內建字型清單（任一項不合則整個列表） |
 | `fontSizeUnit` | CSS 長度單位或 `%` | `pt` |
-| `fontSizeScale` | 大於等於 0 之有限數字（含數字字串） | `1` |
+| `fontSizeScale` | 大於等於 0 之有限數字（含數字字串），且與最大基數 20 之積須為有限數（約 `Number.MAX_VALUE / 20` 以下；after 1.1.82，過去 `1e308` 等值被收而輸出 `font-size: Infinitypt`） | `1` |
 | `fontSizeDef`、`fontSizeH1`～`fontSizeH6`、`fontSizeP`、`fontSizeTab`、`fontSizeCode` | 數字：有效有限正數 `n`，寫入 `n × fontSizeScale` 接 `fontSizeUnit`（與 `fontSizeScale` 之積須為有限數；after 1.1.80，過去 Number 型別被忽略）；字串：數字（可帶 CSS 長度單位或 `%`）或字型大小關鍵字（如 `small`、`x-large`、`inherit`），照用、不乘倍率 | 各鍵基數 × `fontSizeScale`，接 `fontSizeUnit` |
 | `textAlignH1`～`textAlignH6` | `left`、`right`、`center`、`justify`、`justify-all`、`start`、`end`、`match-parent`、`inherit`、`initial`、`unset`、`revert`、`revert-layer` | `left` |
 | `imgWidthMax` | 大於等於 0 之數字（含數字字串，單位 px）；數字加 CSS 長度單位或 `%` 之字串；`none`、`max-content`、`min-content`、`fit-content`、`stretch`、`inherit`、`initial`、`unset`、`revert`、`revert-layer` | 不設 `max-width` |
@@ -72,7 +83,7 @@ To view some examples for more understanding, visit examples:
 **新增選項**（`WMd2html`；使用端需求）。用於處理不受信任之 md（例如服務端代使用者轉檔）：md 之圖片引用可寫絕對路徑、網路分享（`\\server\share\x.png`）、`..` 跳出或網址，也可用原始 html 寫其他會載入資源之元素；不限定時本機之任意圖檔會被內嵌進輸出，網址與協定相對（`//host/…`）寫法會原樣留在輸出，之後開啟 html（如交給 Word）時可能對外載入。
 
 - **未給（`undefined`、`null`）**：不限，輸出同過去（雙引號之逸出與樣式類選項之格式限制除外，見前後各節）。
-- **給了而非字串、或 trim 後為空**：reject `invalid opt.imgFdLimit: must be a non-empty string`（不改用預設）。
+- **給了而非字串、為空字串、純空白（trim 後為空，含全形空白與不換行空白）或含 NUL 字元**：reject（不改用預設），訊息依序為 `invalid opt.imgFdLimit: must be a non-empty string`（非字串與空字串）、`invalid opt.imgFdLimit: must be a non-blank string`（純空白）、`invalid opt.imgFdLimit: must not contain a NUL character`（含 NUL；after 1.1.82 改以 wsemi `rd.strictPath` 判定，過去含 NUL 者通過檢查，純空白之訊息為 `must be a non-empty string`）。
 - **給了有效字串**（經 `path.resolve` 後為限定資料夾），輸出中之參照須合於下列規則，否則 reject：
   - `<img>` 之 `src`（md 語法圖與原始 `<img>`）：限定資料夾內之本機檔（依實體位置判定，跟進 junction 與符號連結；限定資料夾本身不算）或 `data:` URL；空值與只有錨點（`#…`）者原樣保留。跳出限定資料夾（絕對路徑或 `..`）、其他磁碟、`\\` 起首之路徑（以字串判定，不存取該路徑）、`http:`／`https:`／`file:` 等協定、`//host/…` 一律不允許。
   - 其他會載入資源之參照：只收 `data:`、`#…` 與空值，任何路徑或網址皆不允許。包括 `srcset`、`poster`、`<video>`／`<audio>`／`<source>`／`<track>`／`<input>` 之 `src`、`background`、svg 之 `href`／`xlink:href`，以及 `style` 屬性、`<style>` 內容與 svg 呈現屬性內之 `url()`；CSS 之 `image-set()`、`@import` 等一律不允許。
@@ -97,7 +108,7 @@ To view some examples for more understanding, visit examples:
 ### Behavior change after 1.1.21：表格標記擴充（行內程式碼字級、逐欄樣式依邏輯欄、合併儲存格）
 
 **行為變更**（`md2html`／`WMd2html`；使用端需求見 Gitea #112、#113；新增標記屬性，未使用者不受影響）。
-- **styleDef 增列行內程式碼依所在元素明訂字級**：`.md li code`（`fontSizeDef`）、`.md table code`（`fontSizeTab`）、`.md p code`（`fontSizeP`）、`.md h1 code`～`.md h6 code`（`fontSizeH1`～`fontSizeH6`）；清單與表格內之區塊程式碼（`pre code`）維持 `fontSizeCode`。原因：Word 匯入 html 時 `<code>` 不繼承父層字級（`font-size:inherit` 亦無效），其 run 沿用文件預設字級，使同一表格、標題內程式碼與周圍文字字級不一，固定行高之表格並裁掉底線。`mergeStyle:true` 之輸出其 `<style>` 多出此 36 行（含註解，`mergeStyle:false` 則在 `styleDef`）；含程式碼之文件於瀏覽器之外觀不變（程式碼原即繼承所在元素字級）。**例外**：元素之字級若是以手寫 `style` 設定（而非 `fontSize*` 選項或 `data-style-th`／`data-style-td` 標記），其內行內程式碼於瀏覽器改採該元素種類之 `fontSize*` 選項值（如手寫 `style="font-size:9pt"` 之儲存格，其內程式碼為 `fontSizeTab`），請改用標記。
+- **styleDef 增列行內程式碼依所在元素明訂字級**：`.md li code`（`fontSizeDef`）、`.md table code`（`fontSizeTab`）、`.md p code`（`fontSizeP`）、`.md h1 code`～`.md h6 code`（`fontSizeH1`～`fontSizeH6`）；清單與表格內之區塊程式碼（`pre code`）維持 `fontSizeCode`。原因：Word 匯入 html 時 `<code>` 不繼承父層字級（`font-size:inherit` 亦無效），其 run 沿用文件預設字級，使同一表格、標題內程式碼與周圍文字字級不一，固定行高之表格並裁掉底線。`mergeStyle:true` 之輸出其 `<style>` 多出此 36 行（含註解，`mergeStyle:false` 則在 `styleDef`）；含程式碼之文件於瀏覽器之外觀不變（程式碼原即繼承所在元素字級）。**例外**：元素之字級若是以手寫 `style` 設定（而非 `fontSize*` 選項或 `data-style-th`／`data-style-td` 標記），其內行內程式碼於瀏覽器改採該元素種類之 `fontSize*` 選項值（如手寫 `style="font-size:9pt"` 之儲存格，其內程式碼為 `fontSizeTab`），請改用標記。**after 1.1.82**：th／td 之 inline `font-size` 現亦於未標記之表格內由其中之 `<code>` 繼承（見 Behavior changes after 1.1.82），此例外不再適用於字級（行高等其他手寫宣告仍不繼承）。
 - **`data-for="tab"` 之標記表內，行內程式碼繼承所在 th／td 最終 style 之 `font-size`、`mso-line-height-rule`、`line-height`**（同名取最後者，與 CSS 後宣告優先一致），寫入其內 `<code>` 之 `style`（置於 `<code>` 自帶 style 之前，自帶者優先）。過去無此處理，儲存格設 9pt 時程式碼於 Word 仍為 12pt。
 - **逐欄樣式（`data-style-th-{n}`／`data-style-td-{n}`）於含 `rowspan`／`colspan` 之表改依邏輯欄定位**（計入上方 rowspan 與左方 colspan 所佔之格；跨欄之格只在起始欄套用）：過去以「該列第 n 個 th／td」定位，rowspan 下方各列少了左側之格，樣式會錯欄或漏套。**無 `rowspan`／`colspan` 之表定位不變**（含混用 th／td 之列：`data-style-td-0` 仍為該列第 0 個 td）。
 - **新增標記**：`data-style-code`、`data-merge-h`、`data-merge-v`、`data-merge-keep`，見下方 Table Markup。
@@ -161,7 +172,7 @@ To view some examples for more understanding, visit examples:
 | `data-style-th-{n}`、`data-style-td-{n}` | 附加於第 n 欄之 th、td（於全域之後，可覆寫）；有 rowspan／colspan 之表依邏輯欄，否則為該列第 n 個同標籤之格 |
 | `data-style-code` | 附加於表內全部行內程式碼之 style（置於繼承之字級之後） |
 | `data-merge-h="0,1,2"` | 同一列內，指定欄之間左右相鄰且內容相同者合併為一格（colspan，保留最左格之內容與樣式），thead／tbody／tfoot 之列皆適用 |
-| `data-merge-v="0,1"` | 各 tbody 內，指定欄上下相鄰且內容相同者合併為一格（rowspan）；依列出順序為階層，後列之欄只在前列各欄之同一合併區塊內才合併 |
+| `data-merge-v="0,1"` | 各 tbody 內，指定欄上下相鄰且內容相同者合併為一格（rowspan）；依列出順序為階層，後面列出之欄只在前面列出之各欄之同一合併區塊內才合併 |
 | `data-merge-keep="true"` | 第一個 `data-merge-v` 欄之各區塊不跨頁（轉 docx 時區塊內各列不斷開、非末列與下一列同頁） |
 
 - 處理順序：全域樣式 → 逐欄樣式 → 行內程式碼繼承（儲存格之 `font-size`、`mso-line-height-rule`、`line-height`）→ 左右合併 → 上下合併 → 不跨頁。逐欄樣式先於合併，故合併格保留其欄之樣式；左右合併後之格不再參與上下合併，故跨整列之分類列會切斷上下合併。

@@ -1,0 +1,114 @@
+import assert from 'assert'
+import md2html from '../src/md2html.mjs'
+
+
+//無標記之表: 行內code繼承所在th/td之inline font-size(R-CODEFONT-01(3))
+//  過去只有data-for="tab"之標記表會把儲存格之字級寫入其內code; 無標記之html表以手寫style設儲存格字級時, 其內code於Word匯入後採styleDef之fontSizeTab而非儲存格字級
+//  現無標記之表亦同: code取所在th/td(最近者)之inline style之font-size(同名取最後者), 置於code自帶style之前(自帶者優先); 儲存格無inline font-size者不加style
+//  標記表之處理(font-size、mso-line-height-rule、line-height與data-style-code)不變, 其內之code不重複處理
+describe('unit-cellCodeFont 無標記之表: 行內code繼承儲存格之inline字級', function() {
+
+    let conv = async (md, opt = {}) => (await md2html(md, { mergeStyle: false, ...opt })).html
+
+    //一個儲存格之html表(單一區塊, 其內無空行)
+    let tab = (cell, tag = 'td') => `<table><tr><${tag} ${cell.attrs}>${cell.body}</${tag}></tr></table>`
+
+    it('td: code取儲存格inline font-size', async function() {
+        let out = await conv(tab({ attrs: 'style="font-size:9pt;"', body: '項目 <code>a_b</code>' }))
+        assert.strict.equal(out.includes('<code style="font-size:9pt;">a_b</code>'), true)
+    })
+
+    it('th: code取儲存格inline font-size', async function() {
+        let out = await conv(tab({ attrs: 'style="font-size:11pt"', body: '代號 <code>h_a</code>' }, 'th'))
+        assert.strict.equal(out.includes('<code style="font-size:11pt;">h_a</code>'), true)
+    })
+
+    it('儲存格style含其他宣告: 只取font-size(值去頭尾空白)', async function() {
+        let out = await conv(tab({ attrs: 'style="color:red; font-size: 9pt ; line-height:12pt; mso-line-height-rule:exactly"', body: '<code>a</code>' }))
+        assert.strict.equal(out.includes('<code style="font-size:9pt;">a</code>'), true)
+    })
+
+    it('同名宣告取最後者, 屬性名不分大小寫', async function() {
+        let out = await conv(tab({ attrs: 'style="font-size:8pt; FONT-SIZE:9pt"', body: '<code>a</code>' }))
+        assert.strict.equal(out.includes('<code style="font-size:9pt;">a</code>'), true)
+    })
+
+    it('code自帶之style排在繼承值之後(自帶者優先)', async function() {
+        let out = await conv(tab({ attrs: 'style="font-size:9pt;"', body: '<code style="font-size:7pt;color:red;">z</code>' }))
+        assert.strict.equal(out.includes('<code style="font-size:9pt;font-size:7pt;color:red;">z</code>'), true)
+    })
+
+    it('同一儲存格內多個code皆取', async function() {
+        let out = await conv(tab({ attrs: 'style="font-size:9pt;"', body: '<code>a</code> 與 <code>b</code>' }))
+        assert.strict.equal(out.includes('<code style="font-size:9pt;">a</code> 與 <code style="font-size:9pt;">b</code>'), true)
+    })
+
+    it('儲存格內之區塊元素內之code: 取最近之th/td', async function() {
+        let out = await conv(tab({ attrs: 'style="font-size:9pt;"', body: '<div>x <code>c</code></div>' }))
+        assert.strict.equal(out.includes('<code style="font-size:9pt;">c</code>'), true)
+    })
+
+    it('巢狀表: 內層之code取內層儲存格, 外層之code取外層儲存格, 各只一次', async function() {
+        let inner = '<table><tr><td style="font-size:8pt;">in <code>c_in</code></td></tr></table>'
+        let out = await conv(`<table><tr><td style="font-size:10pt;"><code>c_out</code> ${inner}</td></tr></table>`)
+        assert.strict.equal(out.includes('<code style="font-size:10pt;">c_out</code>'), true)
+        assert.strict.equal(out.includes('<code style="font-size:8pt;">c_in</code>'), true)
+    })
+
+    it('儲存格內之區塊程式碼(pre code)同標記表之處理: 亦取儲存格之字級', async function() {
+        let out = await conv(tab({ attrs: 'style="font-size:9pt;"', body: '<pre><code>x</code></pre>' }))
+        assert.strict.equal(out.includes('<pre><code style="font-size:9pt;">x</code></pre>'), true)
+    })
+
+    describe('不變之輸出', function() {
+
+        it('儲存格無inline font-size: code不加style(含只有其他宣告、只有行高、無style)', async function() {
+            for (let attrs of ['', 'style="color:red;"', 'style="line-height:12pt; mso-line-height-rule:exactly;"', 'class="a"', 'style="x-font-size:9pt"']) {
+                let out = await conv(tab({ attrs, body: '<code>a_b</code>' }))
+                assert.strict.equal(out.includes('<code>a_b</code>'), true, attrs)
+                assert.strict.equal(out.includes('<code style'), false, attrs)
+            }
+        })
+
+        it('只在儲存格設行高而無字級: 不繼承行高(無標記之表只繼承字級)', async function() {
+            let out = await conv(tab({ attrs: 'style="line-height:12pt;"', body: '<code>a</code>' }))
+            assert.strict.equal(out.includes('<code>a</code>'), true)
+        })
+
+        it('md管線表(無儲存格style)之code不變', async function() {
+            let out = await conv(['| 代號 |', '|---|', '| `a_b` |'].join('\n'))
+            assert.strict.equal(out.includes('<code>a_b</code>'), true)
+            assert.strict.equal(out.includes('<code style'), false)
+        })
+
+        it('表外之code與table元素本身之字級不受影響', async function() {
+            let out = await conv('<div style="font-size:9pt;"><code>d</code></div>\n\n<table style="font-size:9pt;"><tr><td>x <code>t</code></td></tr></table>')
+            assert.strict.equal(out.includes('<code>d</code>'), true)
+            assert.strict.equal(out.includes('<code>t</code>'), true)
+        })
+
+        it('標記表: 照舊繼承字級與行高並附加data-style-code, 不重複處理', async function() {
+            let md = [
+                '<div data-for="tab" data-style-td="font-size:9pt; line-height:11pt;" data-style-code="color:red;"></div>',
+                '',
+                '| 代號 |',
+                '|---|',
+                '| `a_b` |',
+            ].join('\n')
+            let out = await conv(md)
+            assert.strict.equal(out.includes('<code style="font-size:9pt;line-height:11pt;color:red;">a_b</code>'), true)
+        })
+
+        it('標記表內之巢狀無標記表: 內層之code只處理一次(同標記表之處理)', async function() {
+            let md = [
+                '<div data-for="tab" data-style-code="color:red;"></div>',
+                '',
+                '<table><tr><td>外 <table><tr><td style="font-size:8pt;">in <code>c_in</code></td></tr></table></td></tr></table>',
+            ].join('\n')
+            let out = await conv(md)
+            assert.strict.equal(out.includes('<code style="font-size:8pt;color:red;">c_in</code>'), true)
+        })
+
+    })
+
+})
