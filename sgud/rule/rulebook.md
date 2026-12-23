@@ -12,7 +12,7 @@
 | 站點 | 判準 |
 |---|---|
 | `src/md2html.mjs` KaTeX CSS(`katex@${katex.version}`) | 已套 |
-| `src/md2html.mjs` highlight.js github 主題 CSS(cdnjs 11.9.0 寫死) | 刻意不套:hljs 11.x 主題 class 相容,11.12.0 輸出以此 CSS 實測渲染正常;cdnjs 鏡像可能落後,動態版號有 404 風險.若要對齊,改 jsdelivr npm 路徑 `highlight.js@<版>/styles/github.min.css` |
+| `src/md2html.mjs` highlight.js github 主題 CSS(cdnjs 11.9.0 寫死) | 刻意不套:hljs 11.x 主題 class 相容,11.12.0 輸出以此 CSS 實測渲染正常(11.13.0 只多出 bash 參數之 `hljs-attr`,為既有 class);cdnjs 鏡像可能落後,動態版號有 404 風險.若要對齊,改 jsdelivr npm 路徑 `highlight.js@<版>/styles/github.min.css` |
 
 - 測試:`test/unit-md2html-deps.test.mjs` 之「KaTeX CSS 版本與已安裝 katex 一致」3 條(md2html mergeStyle:false、mergeStyle:true、WMd2html).指令:`npx mocha --no-parallel "test/unit-md2html-deps.test.mjs" --timeout 180000`
 
