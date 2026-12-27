@@ -1,6 +1,6 @@
 {
   "name": "w-md2html",
-  "version": "1.1.91",
+  "version": "1.1.92",
   "description": "把Markdown轉為html之工具,含公式、圖表編號與表格合併",
   "main": "dist/w-md2html.umd.js",
   "dependencies": {
@@ -12,12 +12,12 @@
     "marked-footnote": "^1.4.0",
     "marked-highlight": "^2.2.4",
     "marked-katex-extension": "5.1.13",
-    "w-image-proc": "^1.0.93",
-    "wsemi": "^1.9.128"
+    "w-image-proc": "^1.0.94",
+    "wsemi": "^1.9.129"
   },
   "devDependencies": {
     "sharp": "^0.35.6",
-    "w-package-tools": "^1.1.43"
+    "w-package-tools": "^1.1.45"
   },
   "scripts": {
     "test": "mocha --parallel \"test/*.test.mjs\" --timeout 180000",
