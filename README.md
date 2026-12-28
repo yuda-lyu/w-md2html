@@ -34,12 +34,26 @@ To view some examples for more understanding, visit examples:
 
 ## Upgrade Notes
 
+### Breaking changes after 1.1.93：`WMd2html` 之 reject 一律為 `Error`、`imgFdLimit` 依最終內容檢查、`opt` 於呼叫當下讀畢、符號連結、`funProcFpOut` 之回傳值、`imgWidthMax` 之溢位、表格標記與儲存格字級
+
+未碰到下列情形者，輸出逐字不變。
+
+1. **`WMd2html` 之 reject 一律為 `Error` 物件**：改前 `fpIn` 不存在與 `fpOut` 無效時 reject 字串，其餘（`opt`、`imgFdLimit`、缺圖等）為 `Error`；改後皆為 `Error`，訊息文字不變（`fpIn does not exist`、`invalid fpOut: must be …`）。`opt.funProcFpOut` 所拋或 reject 之值則原樣傳出。**使用端須改**：以 `err === 'fpIn does not exist'` 或 `typeof err === 'string'` 判斷者，改讀 `err.message`；以 `${err}` 組字串者，前面會多 `Error: `，亦改用 `err.message`。
+2. **`opt.imgFdLimit` 之檢查以全部字串取代後之最終內容為準**：md 轉出內容做完 `{title}`、註腳標題、清單項之取代後才檢查；改前不通過時可能先發出未解析引用之警告，改後只 reject。**使用端須改**：無；md 內引用之資源皆在允許範圍者，結果不變。
+3. **`WMd2html` 之 `opt` 各鍵於呼叫當下讀取一次**：改前樣式類選項與 `funLog` 於讀檔與編號之後才讀，呼叫後未等完成即改寫同一個 `opt`（含 `fontFamilies` 陣列之內容）會影響進行中之轉換；改後不影響。**使用端須改**：依賴呼叫後再改寫 `opt` 者，須於呼叫前給定。
+4. **輸入檔與圖片檔為符號連結者照常轉換**：改前指向檔案之符號連結被視為檔案不存在；改後跟進連結，標題與圖片相對路徑以傳入之路徑（連結本身）為準，`imgConvertToBase64: false` 寫入連結本身之絕對路徑。指向不存在處或資料夾者仍視為不存在；給了 `imgFdLimit` 者依實體位置判定，不變。**使用端須改**：以「符號連結即 reject」作為篩選者，須自行檢查。
+5. **`opt.funProcFpOut` 之回傳值一律 await**：改前只等待可由標籤辨識之 Promise，回傳 thenable 等物件時寫檔失敗；改後取其結果。**使用端須改**：無。
+6. **`imgWidthMax` 之數字字串須為有限數**：改前 `'1e400'` 寫出無效之 `max-width:1e400px`；改後視為不合格式而不設寬度（`opt.debug: true` 時提示）。**使用端須改**：無。
+7. **儲存格內 `<code>` 繼承之字級與行高，取儲存格上實際生效之宣告**：同名宣告有多個時，改前一律取最後一個；改後帶 `!important` 者不被其後未帶者取代，值為空之宣告略過；寫入 `<code>` 之值不帶 `!important`，`<code>` 自帶之 `style` 與 `data-style-code` 才能優先（改前連同 `!important` 寫入而蓋過兩者）。例：`style="font-size:9pt !important; font-size:14pt;"` 之儲存格，其內 `<code>` 由 `font-size:14pt` 改為 `font-size:9pt`；`style="font-size:9pt !important;"` 者由 `font-size:9pt !important` 改為 `font-size:9pt`。**使用端須改**：無；須以 `!important` 強制 `<code>` 之樣式者，改寫於 `data-style-code` 或 `<code>` 自帶之 `style`。
+8. **`data-merge-v` 超出欄數之索引略過**：改前超出者仍佔合併之一層，使其後各欄不合併，且配 `data-merge-keep="true"` 時每一列都加上 `page-break-inside:avoid`；改後同未列出（如兩欄之表 `data-merge-v="9,0"` 等同 `"0"`，`"9"` 等同未給）。**使用端須改**：無。
+9. **於 Node 連續轉換大量檔案時，記憶體可回收**：改前以迴圈連續 `await` 而各份之間沒有其他非同步工作時，先前各份占用之記憶體不會回收，數百份以上可能因記憶體不足而使行程中止；改後 `md2html` 每次轉換先讓出一次事件迴圈。**使用端須改**：無；測試以假計時器取代 `setTimeout` 者，須讓該計時器前進，否則轉換不會完成。
+
 ### Behavior changes after 1.1.82：開頭 BOM、`fpOut` 入口檢查、`fontSizeScale` 上限、`imgFdLimit` 拒收 NUL、表格內 `code` 字級、`fpIn` 訊息不帶路徑
 
 **行為變更**（使用端回報之缺陷修正；不保留舊行為）。未碰到下列情形者，輸出逐字不變。
 
 1. **開頭之 U+FEFF（BOM）去除一個再轉換**（`md2html`；`WMd2html` 以 UTF-8 讀檔後交 `md2html` 處理，兩入口行為相同）：過去 BOM 使首行之標題標記不在行首，`# 第一章` 成為 `<p> # 第一章</p>`。現只去除字串開頭之一個 U+FEFF；其後之 U+FEFF（含第二個）與內文中者不動，非字串之輸入不處理。**影響**：以 BOM 開頭之 md，首行之標題現成為標題。
-2. **`WMd2html` 之 `fpOut` 於轉換前檢查**：須為可寫入之檔案路徑字串（非空、不含 NUL 字元、不以 `/` 或 `\` 結尾、最末段不為 `.`／`..`、不為磁碟根或網路分享根），否則於任何轉換之前 reject 說明字串 `invalid fpOut: must be a non-empty string`、`invalid fpOut: must not contain a NUL character` 或 `invalid fpOut: must be a file path`（不含傳入之值，與 `fpIn does not exist` 同為字串 reject）。過去不檢查，無效值（`undefined`、`null`、非字串、空字串）要等轉換完才於寫檔時拋出與 `fpOut` 無關之 `TypeError`／`ENOENT`，缺圖等其他錯誤且先於此出現。**影響**：①`fpOut` 傳 `undefined`、`null` 或空字串而由 `funProcFpOut` 回傳實際路徑者，現直接 reject，須傳有效之 `fpOut`（`funProcFpOut` 仍可改寫之，其回傳之路徑不另檢查）；②傳入以分隔字元結尾之路徑（如 `./out/x.html/`）者，現 reject（Windows 下過去寫出一個無結尾分隔字元之檔案）。下游 `w-md2docx` 恆傳非空之絕對路徑，不受影響。
+2. **`WMd2html` 之 `fpOut` 於轉換前檢查**：須為可寫入之檔案路徑字串（非空、不含 NUL 字元、不以 `/` 或 `\` 結尾、最末段不為 `.`／`..`、不為磁碟根或網路分享根），否則於任何轉換之前 reject 說明字串 `invalid fpOut: must be a non-empty string`、`invalid fpOut: must not contain a NUL character` 或 `invalid fpOut: must be a file path`（不含傳入之值；1.1.93 之後改為 `Error` 物件，訊息不變，見前節）。過去不檢查，無效值（`undefined`、`null`、非字串、空字串）要等轉換完才於寫檔時拋出與 `fpOut` 無關之 `TypeError`／`ENOENT`，缺圖等其他錯誤且先於此出現。**影響**：①`fpOut` 傳 `undefined`、`null` 或空字串而由 `funProcFpOut` 回傳實際路徑者，現直接 reject，須傳有效之 `fpOut`（`funProcFpOut` 仍可改寫之，其回傳之路徑不另檢查）；②傳入以分隔字元結尾之路徑（如 `./out/x.html/`）者，現 reject（Windows 下過去寫出一個無結尾分隔字元之檔案）。下游 `w-md2docx` 恆傳非空之絕對路徑，不受影響。
 3. **`fontSizeScale` 須使各預設字級為有限數**：現須為大於等於 0 之有限數，且與最大基數 20 之積為有限數（約 `Number.MAX_VALUE / 20`，即 `8.98e306` 以下）；過去 `1e308`、`Number.MAX_VALUE` 等值被收，預設字級輸出無效之 `font-size: Infinitypt`。超過者視為不合格式，改用預設 `1`（`opt.debug:true` 時提示）。**影響**：`fontSizeScale` 大於約 `8.98e306` 者，字級由 `Infinitypt` 改為預設；其餘值逐字不變（字串 `'0x10'`、`'0b11'` 等數字字串寫法仍照過去收）。
 4. **`opt.imgFdLimit` 改以 wsemi `rd.strictPath` 判定**：除原有之非字串、空字串（`must be a non-empty string`）與純空白（trim 後為空，含全形空白與不換行空白）仍 reject 外，含 NUL 字元者亦 reject `invalid opt.imgFdLimit: must not contain a NUL character`（過去通過檢查）；純空白之訊息由 `must be a non-empty string` 改為 `must be a non-blank string`。
 5. **未標記之表格內，`<code>` 繼承所在 th／td 之 inline `font-size`**：`data-for="tab"` 標記之表格自 1.1.21 起即如此（見 Behavior change after 1.1.21），原因同為 Word 匯入 html 時行內 `<code>` 不繼承儲存格字級；現 md 表格與手寫 html 表格（含其內之 `<pre><code>`）之 th／td 帶 inline `font-size` 者亦同，寫入其內 `<code>` 之 `style`（置於 `<code>` 自帶 style 之前，自帶者優先；只繼承 `font-size`，不含行高）。**影響**：手寫 `style="font-size:…"` 之儲存格內含 `<code>` 者，該 `<code>` 多一個 `font-size`（經 `w-html2docx` 轉 docx 後，程式碼之字級由表格預設字級改為儲存格字級）；儲存格無 inline `font-size` 者逐字不變。
@@ -71,7 +85,7 @@ To view some examples for more understanding, visit examples:
 | `fontSizeScale` | 大於等於 0 之有限數字（含數字字串），且與最大基數 20 之積須為有限數（約 `Number.MAX_VALUE / 20` 以下；after 1.1.82，過去 `1e308` 等值被收而輸出 `font-size: Infinitypt`） | `1` |
 | `fontSizeDef`、`fontSizeH1`～`fontSizeH6`、`fontSizeP`、`fontSizeTab`、`fontSizeCode` | 數字：有效有限正數 `n`，寫入 `n × fontSizeScale` 接 `fontSizeUnit`（與 `fontSizeScale` 之積須為有限數；after 1.1.80，過去 Number 型別被忽略）；字串：數字（可帶 CSS 長度單位或 `%`）或字型大小關鍵字（如 `small`、`x-large`、`inherit`），照用、不乘倍率 | 各鍵基數 × `fontSizeScale`，接 `fontSizeUnit` |
 | `textAlignH1`～`textAlignH6` | `left`、`right`、`center`、`justify`、`justify-all`、`start`、`end`、`match-parent`、`inherit`、`initial`、`unset`、`revert`、`revert-layer` | `left` |
-| `imgWidthMax` | 大於等於 0 之數字（含數字字串，單位 px）；數字加 CSS 長度單位或 `%` 之字串；`none`、`max-content`、`min-content`、`fit-content`、`stretch`、`inherit`、`initial`、`unset`、`revert`、`revert-layer` | 不設 `max-width` |
+| `imgWidthMax` | 大於等於 0 之有限數字（含數字字串，單位 px；數值 `-0` 同 `0`，帶負號之字串不收）；數字加 CSS 長度單位或 `%` 之字串；`none`、`max-content`、`min-content`、`fit-content`、`stretch`、`inherit`、`initial`、`unset`、`revert`、`revert-layer` | 不設 `max-width` |
 
 顏色、字型大小、對齊與 `imgWidthMax` 之字串可加 `!important`。
 
@@ -88,7 +102,7 @@ To view some examples for more understanding, visit examples:
   - `<img>` 之 `src`（md 語法圖與原始 `<img>`）：限定資料夾內之本機檔（依實體位置判定，跟進 junction 與符號連結；限定資料夾本身不算）或 `data:` URL；空值與只有錨點（`#…`）者原樣保留。跳出限定資料夾（絕對路徑或 `..`）、其他磁碟、`\\` 起首之路徑（以字串判定，不存取該路徑）、`http:`／`https:`／`file:` 等協定、`//host/…` 一律不允許。
   - 其他會載入資源之參照：只收 `data:`、`#…` 與空值，任何路徑或網址皆不允許。包括 `srcset`、`poster`、`<video>`／`<audio>`／`<source>`／`<track>`／`<input>` 之 `src`、`background`、svg 之 `href`／`xlink:href`，以及 `style` 屬性、`<style>` 內容與 svg 呈現屬性內之 `url()`；CSS 之 `image-set()`、`@import` 等一律不允許。
   - 不在內：超連結（`<a>`、`<area>`）與 `form action`（須使用者動作）、`cite` 與 `usemap`（不載入）。
-  - reject 發生在讀取任何圖檔與缺圖檢查之前，訊息只含處數（如 `2 resource reference(s) are not allowed by opt.imgFdLimit`），`imgConvertToBase64` 兩種值皆適用。
+  - 以 `{title}` 等字串取代後之最終內容為準；reject 發生在未解析引用之警告、缺圖檢查與讀取任何圖檔之前，訊息只含處數（如 `2 resource reference(s) are not allowed by opt.imgFdLimit`），`imgConvertToBase64` 兩種值皆適用。
   - **例外**：本套件自身之兩個 CDN 樣式表 `<link>`（highlight.js、KaTeX）不受限，開啟 html 時可能連網取得。其網址固定、不含使用者資料，md 無法改動；要求主機完全不對外者，由開啟 html 之一端擋網路。呼叫端自備之 `htmlTemp` 亦不檢查。
 - **行為變更**：`WMd2html` 之 `opt` 若非一般物件（陣列、類別實例、原始值、函數），不論是否帶 `imgFdLimit` 一律 reject `invalid opt: must be a readable object`；未給（`undefined`、`null`）與一般物件照常。
 
@@ -109,7 +123,7 @@ To view some examples for more understanding, visit examples:
 
 **行為變更**（`md2html`／`WMd2html`；使用端需求見 Gitea #112、#113；新增標記屬性，未使用者不受影響）。
 - **styleDef 增列行內程式碼依所在元素明訂字級**：`.md li code`（`fontSizeDef`）、`.md table code`（`fontSizeTab`）、`.md p code`（`fontSizeP`）、`.md h1 code`～`.md h6 code`（`fontSizeH1`～`fontSizeH6`）；清單與表格內之區塊程式碼（`pre code`）維持 `fontSizeCode`。原因：Word 匯入 html 時 `<code>` 不繼承父層字級（`font-size:inherit` 亦無效），其 run 沿用文件預設字級，使同一表格、標題內程式碼與周圍文字字級不一，固定行高之表格並裁掉底線。`mergeStyle:true` 之輸出其 `<style>` 多出此 36 行（含註解，`mergeStyle:false` 則在 `styleDef`）；含程式碼之文件於瀏覽器之外觀不變（程式碼原即繼承所在元素字級）。**例外**：元素之字級若是以手寫 `style` 設定（而非 `fontSize*` 選項或 `data-style-th`／`data-style-td` 標記），其內行內程式碼於瀏覽器改採該元素種類之 `fontSize*` 選項值（如手寫 `style="font-size:9pt"` 之儲存格，其內程式碼為 `fontSizeTab`），請改用標記。**after 1.1.82**：th／td 之 inline `font-size` 現亦於未標記之表格內由其中之 `<code>` 繼承（見 Behavior changes after 1.1.82），此例外不再適用於字級（行高等其他手寫宣告仍不繼承）。
-- **`data-for="tab"` 之標記表內，行內程式碼繼承所在 th／td 最終 style 之 `font-size`、`mso-line-height-rule`、`line-height`**（同名取最後者，與 CSS 後宣告優先一致），寫入其內 `<code>` 之 `style`（置於 `<code>` 自帶 style 之前，自帶者優先）。過去無此處理，儲存格設 9pt 時程式碼於 Word 仍為 12pt。
+- **`data-for="tab"` 之標記表內，行內程式碼繼承所在 th／td 最終 style 之 `font-size`、`mso-line-height-rule`、`line-height`**（同名宣告取實際生效者，寫入之值不帶 `!important`），寫入其內 `<code>` 之 `style`（置於 `<code>` 自帶 style 之前，自帶者優先）。過去無此處理，儲存格設 9pt 時程式碼於 Word 仍為 12pt。
 - **逐欄樣式（`data-style-th-{n}`／`data-style-td-{n}`）於含 `rowspan`／`colspan` 之表改依邏輯欄定位**（計入上方 rowspan 與左方 colspan 所佔之格；跨欄之格只在起始欄套用）：過去以「該列第 n 個 th／td」定位，rowspan 下方各列少了左側之格，樣式會錯欄或漏套。**無 `rowspan`／`colspan` 之表定位不變**（含混用 th／td 之列：`data-style-td-0` 仍為該列第 0 個 td）。
 - **新增標記**：`data-style-code`、`data-merge-h`、`data-merge-v`、`data-merge-keep`，見下方 Table Markup。
 - **影響**：未使用新屬性且無 `rowspan`／`colspan` 之表，輸出逐位元組不變（含 `data-style-*` 之標記表，僅其內行內程式碼於儲存格設字級時多一個 `style`）；`test/reportTrue.html` 因 styleDef 增列與範例新增而重產。
@@ -129,7 +143,7 @@ To view some examples for more understanding, visit examples:
 - **`imgConvertToBase64: false`：md 語法圖與原始 `<img src="…">` 行之本機圖，一律改寫為以 md 所在資料夾解析之絕對路徑**（Windows 為反斜線形式，如 `C:\docs\圖 資料夾\a b.png`；路徑原樣寫入，不做百分比編碼，僅逸出屬性值內之 `& " < >`），不讀取、不轉碼。Word 只能解析反斜線絕對路徑，正斜線絕對路徑與百分比編碼皆不可解析，故不採用。輸出之 html 含本機路徑而不可攜，僅供同機之後續處理（如轉 Word 之中介 html）；要自足 html 請用預設（`true`）。過去：md 語法圖保留原 `href`，原始 `<img>` 行不受此選項控制，仍被轉為 base64（給 `false` 仍可能因字串過長而失敗）。
 - **路徑模式下 SVG 與 JPG 保持原檔**：不再經 `sharp` 重新編碼（過去 SVG 以 96 dpi 點陣化為 PNG、JPG 轉為 PNG），由後續處理讀取原檔（轉 Word 時 SVG 以向量、JPG 以原檔內嵌）。DPI 不為 96 之 JPG，Word 依 96 dpi 計顯示尺寸，與瀏覽器之 CSS px 一致（過去轉 PNG 時保留原 DPI，顯示尺寸不同）。
 - **圖片檔不存在一律 reject**（兩種模式；md 語法圖與原始 `<img>` 行皆然）：訊息為 `N image file(s) do not exist:` 之後逐行列出全部缺圖之絕對路徑（同一缺圖只列一次）。過去 md 語法圖缺圖只 `console.log` 後保留原 `href`，原始 `<img>` 行缺圖則丟出只含第一個缺圖之錯誤。只檢查輸出中實際引用之圖（如 HTML 註解內之 `<img>` 不進輸出，不檢查）。
-- **本機圖一律以 md 所在資料夾解析**（絕對路徑照用）：過去原始 `<img>` 行先以工作目錄（cwd）解析，cwd 下恰有同名檔時會誤用。`%XX` 不解碼，檔名須與引用之字面一致。
+- **本機圖一律以 md 所在資料夾解析**（絕對路徑照用）：過去原始 `<img>` 行先以工作目錄（cwd）解析，cwd 下恰有同名檔時會誤用。原始 `<img>` 之 `src` 值內之字元參照（`&…;`）與 `%XX` 不解碼，檔名須與引用之字面一致。
 - **非本機圖不處理、不 reject**：具通訊協定之網址（`https:`、`data:`、`file:` 等）、協定相對網址（`//host/x.png`）、錨點（`#x`）與空值維持原樣（過去原始 `<img>` 行遇網址會丟 `fp[…] does not exist`，md 語法圖則 `console.log` 後保留）。
 - **`imgConvertToBase64: true`（預設）：圖片總量過大時明確 reject**：轉換前依原檔大小估算內嵌之 base64 字元總量（同一圖多處引用逐處計），超過上限（2^27 字元＝134,217,728，約 96 MiB 之 PNG）即 reject，訊息指出張數、檔案總量、估算字元數、上限與「改用 `imgConvertToBase64: false` 或減少圖片」；轉碼後再依實際長度檢查一次（JPG、SVG 重新編碼為 PNG 後可能遠大於原檔）。過去超過約 80～100 MB（預設堆積）時行程直接中止（離開碼 134，呼叫端收不到 reject）或丟出 `Invalid string length`（訊息指向 marked）。未超過上限者之輸出與過去逐字相同（各圖重新編碼為 PNG 內嵌）。
 - **處理方式之改變（輸出不變）**：圖片改為先登記、待 md 轉 html 完成後才寫入 `src`，base64 資料不再經過 marked、DOMPurify 與 jsdom（過去其記憶體約為 html 字元數之 35 倍）。實測 150 張（82 MB）之 md 轉換，峰值 RSS 由約 4294 MB 降為 649 MB。
@@ -175,9 +189,9 @@ To view some examples for more understanding, visit examples:
 | `data-merge-v="0,1"` | 各 tbody 內，指定欄上下相鄰且內容相同者合併為一格（rowspan）；依列出順序為階層，後面列出之欄只在前面列出之各欄之同一合併區塊內才合併 |
 | `data-merge-keep="true"` | 第一個 `data-merge-v` 欄之各區塊不跨頁（轉 docx 時區塊內各列不斷開、非末列與下一列同頁） |
 
-- 處理順序：全域樣式 → 逐欄樣式 → 行內程式碼繼承（儲存格之 `font-size`、`mso-line-height-rule`、`line-height`）→ 左右合併 → 上下合併 → 不跨頁。逐欄樣式先於合併，故合併格保留其欄之樣式；左右合併後之格不再參與上下合併，故跨整列之分類列會切斷上下合併。
+- 處理順序：全域樣式 → 逐欄樣式 → 行內程式碼繼承（儲存格之 `font-size`、`mso-line-height-rule`、`line-height`；同名宣告取實際生效者）→ 左右合併 → 上下合併 → 不跨頁。逐欄樣式先於合併，故合併格保留其欄之樣式；左右合併後之格不再參與上下合併，故跨整列之分類列會切斷上下合併。
 - 「內容相同」以儲存格 `innerHTML`（去頭尾空白）比對，同字而格式不同者不合併；空白格不合併；th 與 td 不互併；已有 `rowspan`／`colspan` 之格不參與；「相鄰」以邏輯欄連續判定，被上方 rowspan 佔住之欄不算相鄰。
-- 欄索引以逗號分隔，各項去頭尾空白後須為非負整數，重複者只取一次，無效之項略過（不拋錯、不影響其餘處理）；`data-merge-keep` 只有值為 `true`（去頭尾空白、全小寫）才啟用，且須有有效之 `data-merge-v`。
+- 欄索引以逗號分隔，各項去頭尾空白後須為非負整數，重複者只取一次，無效之項（含超出欄數者）略過（不拋錯、不影響其餘處理）；`data-merge-keep` 只有值為 `true`（去頭尾空白、全小寫）才啟用，且須有有效之 `data-merge-v`。
 
 ```alias
 <div data-for="tab" data-style-td="font-size:9pt;" data-style-td-0="text-align:center; vertical-align:middle;" data-merge-h="0,1,2" data-merge-v="0" data-merge-keep="true"></div>

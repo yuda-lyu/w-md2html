@@ -1,5 +1,6 @@
 import fs from 'fs'
 import assert from 'assert'
+import { spawn } from 'child_process'
 import { createRequire } from 'module'
 import { JSDOM } from 'jsdom'
 import md2html from '../src/md2html.mjs'
@@ -22,6 +23,50 @@ let tabStyle = (out) => {
     let m = out.match(/<table(?: style="([^"]*)")?>/)
     return m ? (m[1] === undefined ? null : m[1]) : undefined
 }
+
+
+//R-JSDOM-01(9): 每次轉換於建立DOM之前讓出一次事件迴圈, 使連續await之各次轉換分屬不同工作, 先前之DOM得以回收
+describe('md2html 連續轉換之記憶體 [R-JSDOM-01(9)]', function() {
+    this.timeout(180000)
+
+    it('(9)轉換期間讓出一次事件迴圈: 呼叫前已排定之計時器於轉換完成時已執行', async function() {
+        await md2html('a') //預熱: 首次之import(jsdom)本身即會讓出, 不能作為依據
+        let n = 0
+        setTimeout(() => {
+            n++
+        }, 0)
+        await md2html('a')
+        assert.strict.equal(n, 1)
+    })
+
+    it('(9)以迴圈連續await轉換而其間沒有其他非同步工作: 記憶體可回收, 堆積上限160MB下轉換120份仍完成', async function() {
+        let code = `
+            import md2html from ${JSON.stringify(new URL('../src/md2html.mjs', import.meta.url).href)}
+            let md = '# a\\n\\n- b\\n\\n| a | b |\\n|---|---|\\n| 1 | \`c\` |\\n'
+            let n = 0
+            for (let i = 0; i < 120; i++) {
+                let r = await md2html(md)
+                n += r.html.includes('<table') ? 1 : 0
+            }
+            console.log('done ' + n)
+        `
+        let r = await new Promise((resolve, reject) => {
+            let p = spawn(process.execPath, ['--max-old-space-size=160', '--input-type=module', '-e', code], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NODE_OPTIONS: '' } })
+            let out = ''
+            let err = ''
+            p.stdout.on('data', (b) => {
+                out += b
+            })
+            p.stderr.on('data', (b) => {
+                err += b
+            })
+            p.on('error', reject)
+            p.on('close', (code) => resolve({ code, out: out.trim(), err }))
+        })
+        assert.strict.deepEqual({ code: r.code, out: r.out }, { code: 0, out: 'done 120' }, r.err.slice(0, 500))
+    })
+
+})
 
 
 //R-JSDOM-01(1)~(3): tableHorizontalAlignmentCenter將table設inline-table時, 只附加display宣告, 不改寫使用者於table之style既有宣告

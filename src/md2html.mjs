@@ -84,10 +84,11 @@ let setInlineTable = (node) => {
 
 //getColMap, 取得表格各cell之邏輯欄索引(cell為key, 值為其起始欄, 0起算), 計入上方rowspan與左方colspan所佔之格
 //  rowspan不跨區段(thead/tbody/tfoot), 換區段時重置佔用表; rowspan=0為至區段末列; 跨度取DOM之rowSpan/colSpan(已限縮於合法範圍), 再限縮於區段列數
-//  hasSpan為表內是否有實際跨列或跨欄之cell
+//  hasSpan為表內是否有實際跨列或跨欄之cell, nCol為邏輯欄數(各cell起始欄加跨欄數之最大者)
 let getColMap = (tab) => {
     let kpCol = new Map()
     let hasSpan = false
+    let nCol = 0
     let occ = [] //occ[列][欄]為該格是否已被佔用
     let r = 0 //列於區段內之序
     let secPrev = null
@@ -111,6 +112,7 @@ let getColMap = (tab) => {
             if (rs > 1 || cs > 1) {
                 hasSpan = true
             }
+            nCol = Math.max(nCol, c + cs)
             for (let i = 0; i < rs; i++) {
                 occ[r + i] = occ[r + i] || []
                 for (let j = 0; j < cs; j++) {
@@ -120,7 +122,7 @@ let getColMap = (tab) => {
         })
         r++
     })
-    return { kpCol, hasSpan }
+    return { kpCol, hasSpan, nCol }
 }
 
 //parseCols, 解析欄索引清單(0起算, 逗號分隔, 各項去頭尾空白後須為非負整數), 依出現順序去重, 無效之項略過
@@ -139,7 +141,10 @@ let parseCols = (t) => {
     return cols
 }
 
-//pickProps, 自style字串取指定屬性(依keys之順序輸出, 同名取最後者, 與CSS後宣告優先一致), 回傳'k:v;k:v;'
+//pickProps, 自style字串取指定屬性(依keys之順序輸出), 回傳'k:v;k:v;', 值去除!important, 其餘照原樣
+//  同名宣告之取捨同CSS: 值為空(含只有!important)者無效而略過; 帶!important者不被其後未帶者覆寫, 其餘取最後者
+//  why 去除!important: CSS繼承只取生效之值, 優先度不隨之傳遞; 帶著寫入code會蓋過其自帶之style與data-style-code
+let reImportant = /!\s*important$/i
 let pickProps = (st, keys) => {
     let kp = {}
     each(st.split(';'), (s) => {
@@ -148,14 +153,19 @@ let pickProps = (st, keys) => {
             return
         }
         let k = s.slice(0, i).trim().toLowerCase()
-        if (keys.indexOf(k) >= 0) {
-            kp[k] = s.slice(i + 1).trim()
+        let v = s.slice(i + 1).trim()
+        if (keys.indexOf(k) < 0 || v.replace(reImportant, '') === '') {
+            return
         }
+        if (kp[k] !== undefined && reImportant.test(kp[k]) && !reImportant.test(v)) {
+            return
+        }
+        kp[k] = v
     })
     let t = ''
     each(keys, (k) => {
         if (kp[k] !== undefined) {
-            t += `${k}:${kp[k]};`
+            t += `${k}:${kp[k].replace(reImportant, '').trim()};`
         }
     })
     return t
@@ -295,7 +305,7 @@ let mergeCellsV = (tab, kpCol, cols, keep, doc) => {
  * @param {String} [opt.textAlignH4='left'] 輸入h4對齊方式，預設'left'，格式同textAlignH1
  * @param {String} [opt.textAlignH5='left'] 輸入h5對齊方式，預設'left'，格式同textAlignH1
  * @param {String} [opt.textAlignH6='left'] 輸入h6對齊方式，預設'left'，格式同textAlignH1
- * @param {Number|String} [opt.imgWidthMax=null] 輸入圖片樣式給予最大寬度，可輸入數字500單位為px，或是字串例如'100%'，預設null。格式：大於等於0之數字或數字字串(單位px)；數字加單位之字串(單位限fontSizeUnit格式所列者)；或none、max-content、min-content、fit-content、stretch、inherit、initial、unset、revert、revert-layer
+ * @param {Number|String} [opt.imgWidthMax=null] 輸入圖片樣式給予最大寬度，可輸入數字500單位為px，或是字串例如'100%'，預設null。格式：大於等於0之有限數字或數字字串(單位px；數值-0同0，帶負號之字串不收)；數字加單位之字串(單位限fontSizeUnit格式所列者)；或none、max-content、min-content、fit-content、stretch、inherit、initial、unset、revert、revert-layer
  * @param {Boolean} [opt.debug=false] 輸入是否輸出警告布林值，須恰為true才生效，預設false。上列樣式類選項給了而不合格式、linkBlank、tableHorizontalAlignmentCenter、funWalkTokens、mergeStyle給了而非預期型別、或該鍵之讀取拋錯(存取器拋錯)時，警告其鍵名與預設值(不含傳入之值)，同一行程相同之警告只輸出一次
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，僅debug為true時使用，未給則用console.warn，預設null
  * @param {Function} [opt.funWalkTokens=null] 輸入marked轉換時的walkTokens函數，可執行進階處理，預設null
@@ -427,8 +437,8 @@ async function md2html(md, opt = {}) {
     let textAlignH5 = getTextAlign('textAlignH5')
     let textAlignH6 = getTextAlign('textAlignH6')
 
-    //imgWidthMax, 數字(含數字字串)之單位為px
-    let isImgWidth = (v) => (isnum(v) ? reNum.test(String(v).trim()) : isStrOf(reImgWidth)(v))
+    //imgWidthMax, 數字(含數字字串)之單位為px, 數值須有限; 帶負號之字串不收, 數值-0轉為字串'0'故同0
+    let isImgWidth = (v) => (isnum(v) ? reNum.test(String(v).trim()) && Number.isFinite(Number(v)) : isStrOf(reImgWidth)(v))
     let imgWidthMax = rd('imgWidthMax', '', isImgWidth, 'a non-negative number (px) or a CSS size', 'no max-width')
     if (isnum(imgWidthMax)) {
         imgWidthMax = `${String(imgWidthMax).trim()}px`
@@ -753,6 +763,11 @@ async function md2html(md, opt = {}) {
     else {
         let clib = 'jsdom'
         let { JSDOM } = await import(clib)
+
+        //先讓出一次事件迴圈再建立DOM(R-JSDOM-01(9))
+        //  why: jsdom以WeakRef存取其物件, 被讀取過之WeakRef依規範於同一工作(含其全部微任務)結束前不得回收; 本函數除此之外只有微任務, 使用端以迴圈連續await時全部轉換同屬一個工作, 先前各次之DOM皆無從回收, 終至記憶體不足而行程中止(close()無助於此)
+        await new Promise((resolve) => setTimeout(resolve, 0))
+
         let { window } = new JSDOM('')
         dp = DOMPurify(window)
         doc = window.document
@@ -805,7 +820,8 @@ async function md2html(md, opt = {}) {
             tab = tab.nextElementSibling
         }
         if (tab) {
-            let { kpCol, hasSpan } = getColMap(tab)
+            let { kpCol, hasSpan, nCol } = getColMap(tab)
+            colsV = colsV.filter((c) => c < nCol) //超出欄數之索引無效, 先略過使其不成為合併之階層(超出者於左右合併本無對應之格)
             if (styleTh !== '') {
                 each(tab.querySelectorAll('th'), (th) => {
                     addStyle(th, styleTh)
@@ -859,7 +875,7 @@ async function md2html(md, opt = {}) {
 
             //code繼承所在儲存格之字級與行高, 再附加data-style-code
             //  why: Word匯入html時行內code不繼承所在th/td之inline字級(沿用文件預設字級), 於固定行高下被裁切
-            //  取所在cell最終style之font-size、mso-line-height-rule、line-height(同名取最後者)寫入code, 置於code自帶style之前(自帶者優先)
+            //  取所在cell最終style之font-size、mso-line-height-rule、line-height(同名之取捨見pickProps)寫入code, 置於code自帶style之前(自帶者優先)
             each(tab.querySelectorAll('code'), (code) => {
                 doneCodes.add(code)
                 let cell = code.closest('th, td')

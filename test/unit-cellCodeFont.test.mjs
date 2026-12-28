@@ -1,10 +1,11 @@
 import assert from 'assert'
+import { JSDOM } from 'jsdom'
 import md2html from '../src/md2html.mjs'
 
 
 //無標記之表: 行內code繼承所在th/td之inline font-size(R-CODEFONT-01(3))
 //  過去只有data-for="tab"之標記表會把儲存格之字級寫入其內code; 無標記之html表以手寫style設儲存格字級時, 其內code於Word匯入後採styleDef之fontSizeTab而非儲存格字級
-//  現無標記之表亦同: code取所在th/td(最近者)之inline style之font-size(同名取最後者), 置於code自帶style之前(自帶者優先); 儲存格無inline font-size者不加style
+//  現無標記之表亦同: code取所在th/td(最近者)之inline style之font-size(同名者取實際生效之宣告), 置於code自帶style之前(自帶者優先); 儲存格無inline font-size者不加style
 //  標記表之處理(font-size、mso-line-height-rule、line-height與data-style-code)不變, 其內之code不重複處理
 describe('unit-cellCodeFont 無標記之表: 行內code繼承儲存格之inline字級', function() {
 
@@ -31,6 +32,59 @@ describe('unit-cellCodeFont 無標記之表: 行內code繼承儲存格之inline�
     it('同名宣告取最後者, 屬性名不分大小寫', async function() {
         let out = await conv(tab({ attrs: 'style="font-size:8pt; FONT-SIZE:9pt"', body: '<code>a</code>' }))
         assert.strict.equal(out.includes('<code style="font-size:9pt;">a</code>'), true)
+    })
+
+    //規格: 取儲存格上實際生效之宣告(CSS): 帶!important者不被其後未帶者覆寫, 皆帶或皆不帶時取最後者; 寫入code之值不帶!important(優先度不隨繼承傳遞)
+    it('帶!important之宣告優先於未帶者, 同為!important取最後者', async function() {
+        for (let [st, want] of [
+            ['font-size:9pt !important;', '9pt'],
+            ['font-size:9pt !important; font-size:14pt;', '9pt'],
+            ['font-size:14pt; font-size:9pt ! IMPORTANT;', '9pt'],
+            ['font-size:9pt!important; font-size:8pt!important; font-size:14pt', '8pt'],
+        ]) {
+            let out = await conv(tab({ attrs: `style="${st}"`, body: '<code>a</code>' }))
+            assert.strict.equal(out.includes(`<code style="font-size:${want};">a</code>`), true, st)
+        }
+    })
+
+    //規格: 值為空之宣告無效, 視為沒有該宣告
+    it('值為空之宣告(含只有!important者)略過', async function() {
+        for (let st of ['font-size:9pt; font-size: ;', 'font-size:9pt; font-size:', 'font-size:9pt; font-size: !important;']) {
+            let out = await conv(tab({ attrs: `style="${st}"`, body: '<code>a</code>' }))
+            assert.strict.equal(out.includes('<code style="font-size:9pt;">a</code>'), true, st)
+        }
+        let out = await conv(tab({ attrs: 'style="font-size: ;"', body: '<code>a</code>' }))
+        assert.strict.equal(out.includes('<code>a</code>'), true)
+    })
+
+    it('標記表: 各繼承之屬性同上規則', async function() {
+        let md = [
+            '<div data-for="tab" data-style-td="font-size:9pt !important; line-height:11pt; line-height: ;"></div>',
+            '',
+            '<table><tr><td>x <code>a</code></td></tr></table>',
+        ].join('\n')
+        let out = await conv(md)
+        assert.strict.equal(out.includes('<code style="font-size:9pt;line-height:11pt;">a</code>'), true)
+        let out2 = await conv(md.replace('line-height: ;', 'font-size:14pt;'))
+        assert.strict.equal(out2.includes('<code style="font-size:9pt;line-height:11pt;">a</code>'), true)
+    })
+
+    //規格: 自帶者優先; 以CSS引擎判定實際生效之值(不只看字串之先後)
+    it('儲存格帶!important時, code自帶之style與data-style-code仍優先', async function() {
+        let eff = (html) => {
+            let { window } = new JSDOM(html)
+            let v = window.document.querySelector('code').style.fontSize
+            window.close()
+            return v
+        }
+        for (let st of ['font-size:9pt !important;', 'font-size:9pt !important; font-size:14pt;']) {
+            let own = '<code style="font-size:6pt">a</code>'
+            assert.strict.equal(eff(await conv(tab({ attrs: `style="${st}"`, body: own }))), '6pt', st)
+            let mark = (attrs, body) => `<div data-for="tab" ${attrs}></div>\n\n<table><tr><td style="${st}">${body}</td></tr></table>`
+            assert.strict.equal(eff(await conv(mark('', own))), '6pt', st)
+            assert.strict.equal(eff(await conv(mark('data-style-code="font-size:7pt;"', '<code>a</code>'))), '7pt', st)
+            assert.strict.equal(eff(await conv(mark('', '<code>a</code>'))), '9pt', st)
+        }
     })
 
     it('code自帶之style排在繼承值之後(自帶者優先)', async function() {

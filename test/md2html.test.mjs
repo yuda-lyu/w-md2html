@@ -527,6 +527,30 @@ describe('md2html 表格標記: 合併儲存格', function() {
         assert.strict.equal(out2.includes('colspan'), false) //"y,,1": 只第1欄有效, 單一欄無相鄰可併
     })
 
+    it('data-merge-v: 超出欄數之索引略過, 不影響階層與不跨頁 [R-TABLE-01(5)(7)(9)]', async function() {
+        let md = (attrs, rows) => [`<div data-for="tab" ${attrs}></div>`, '', ...rows].join('\n')
+        let rows = ['| 系統 | 項目 |', '|---|---|', '| A | 1 |', '| A | 2 |', '| B | 3 |']
+        let plain = await conv(rows.join('\n'))
+        //只有超出者: 同未給
+        assert.strict.equal(await conv(md('data-merge-v="2" data-merge-keep="true"', rows)), plain)
+        assert.strict.equal(await conv(md('data-merge-v="9,99999" data-merge-keep="true"', rows)), plain)
+        //超出者在前: 其後之有效欄同只給有效欄
+        let want = await conv(md('data-merge-v="0" data-merge-keep="true"', rows))
+        assert.strict.equal(want.includes('rowspan="2"'), true)
+        assert.strict.equal(await conv(md('data-merge-v="9,0" data-merge-keep="true"', rows)), want)
+        //欄數依邏輯欄計(含跨欄之格): 3欄之表末欄(2)有效
+        let html = ['<table><tr><th colspan="3">h</th></tr><tr><td>a</td><td>b</td><td>C</td></tr><tr><td>d</td><td>e</td><td>C</td></tr></table>']
+        let out = await conv(md('data-merge-v="2"', html))
+        assert.strict.equal(out.includes('<td rowspan="2">C</td>'), true)
+        //最末欄被跨欄之格占住者仍在欄數內
+        let html2 = ['<table><tr><td colspan="3">h</td></tr><tr><td colspan="3">i</td></tr></table>']
+        let out2 = await conv(md('data-merge-v="2" data-merge-keep="true"', html2))
+        assert.strict.equal((out2.match(/page-break-inside:avoid/g) || []).length, 2)
+        //沒有儲存格之表: 欄數為0, 索引0亦為超出
+        let html3 = ['<table><tr></tr><tr></tr></table>']
+        assert.strict.equal(await conv(md('data-merge-v="0" data-merge-keep="true"', html3)), await conv(html3.join('\n')))
+    })
+
     it('data-merge-v/h: 空值或標記後無表格時不拋錯, 標記照常移除 [R-TABLE-01(9)]', async function() {
         let out = await conv('<div data-for="tab" data-merge-v="0" data-merge-h="0" data-merge-keep="true" data-style-code="color:red;"></div>\n\n只有文字')
         assert.strict.equal(out.includes('data-for="tab"'), false)

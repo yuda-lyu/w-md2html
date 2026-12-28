@@ -240,6 +240,16 @@ describe('unit-styleOpt 樣式類選項值之格式', function() {
             await rej('textAlignH1', [1, true, ['center'], Object('center')])
         })
 
+        //規格: 數字與數字字串須為非負有限數; 帶負號之字串不收, 數值-0等於0故收
+        it('imgWidthMax: 數字字串之數值須有限; -0同0', async function() {
+            for (let v of ['1e400', ' 1e400 ', '+1e309', '-0', -1e-9]) {
+                assert.strict.equal(await imgStyle(v), '', String(v))
+            }
+            for (let [v, w] of [['1e3', '1e3px'], ['1e308', '1e308px'], [-0, '0px'], [0, '0px'], ['0', '0px']]) {
+                assert.strict.equal(await imgStyle(v), `max-width:${w}; height:auto;`, String(v))
+            }
+        })
+
         it('imgWidthMax', async function() {
             for (let v of [-5, '-5', Infinity, 'Infinity', NaN, '0x10', '100%;', '100% !importantx', 'calc(100% - 1px)', '100px 100px', 'abc', '', {}, ['1'], true, Object('1px'), Object(1)]) {
                 assert.strict.equal(await imgStyle(v), '', String(v))

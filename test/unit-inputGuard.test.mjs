@@ -9,7 +9,7 @@ import WMd2html from '../src/WMd2html.mjs'
 //  ① 開頭之U+FEFF(BOM): md2html(字串入口)與WMd2html(檔案入口)皆只去除開頭之一個U+FEFF, 兩入口結果一致; 其後之U+FEFF(含第二個)與內文中者不動
 //     (readFileSync(…, 'utf8')不去BOM, 帶BOM之檔首行標題 `# 第一章` 過去成為 `<p> # 第一章</p>`, 無h1)
 //  ② WMd2html之fpOut於入口檢查(轉換之前): 須為可寫入之檔案路徑(wsemi chkPath, file:true), 未給、非字串、空字串、含NUL、非檔案路徑者
-//     以字串reject(同fpIn不存在之失敗方式, 訊息不含值), 不做任何轉換(不讀圖、不呼叫funProcFpOut、不寫檔); 過去於全部處理完才失敗, 且數字被當檔案代號寫出
+//     以Error reject(同fpIn不存在之失敗方式, 訊息不含值), 不做任何轉換(不讀圖、不呼叫funProcFpOut、不寫檔); 過去於全部處理完才失敗, 且數字被當檔案代號寫出
 describe('unit-inputGuard 入口: 開頭BOM與fpOut', function() {
 
     let fdBase = path.resolve('./test/_tmp/unit-inputGuard')
@@ -182,12 +182,12 @@ describe('unit-inputGuard 入口: 開頭BOM與fpOut', function() {
         }
 
         for (let [name, v, msg] of invalid) {
-            it(`${name}: 以字串reject固定訊息, 不寫出任何檔`, async function() {
+            it(`${name}: 以Error reject固定訊息, 不寫出任何檔`, async function() {
                 let c = mk('# t\n\ntext\n')
                 let r = await tryRun(c, v)
                 assert.ok(r.ret === null, 'must not resolve')
-                assert.ok(typeof r.err === 'string', 'rejects a string')
-                assert.ok(r.err === msg, 'fixed message')
+                assert.ok(r.err instanceof Error, 'rejects an Error')
+                assert.ok(r.err.message === msg, 'fixed message')
                 assert.ok(r.same, 'no file written')
             })
         }
@@ -195,17 +195,17 @@ describe('unit-inputGuard 入口: 開頭BOM與fpOut', function() {
         it('訊息不含傳入之值', async function() {
             let c = mk('# t\n\ntext\n')
             let r = await tryRun(c, 'a\0secret-name.html')
-            assert.ok(typeof r.err === 'string' && r.err.includes('secret-name') === false)
+            assert.ok(r.err instanceof Error && String(r.err.message).includes('secret-name') === false)
         })
 
         //規格: 入口檢查先於轉換 — md內有缺圖時, 無效之fpOut得fpOut之訊息(轉換先做則得缺圖之訊息)
         it('先於轉換: md含缺圖時無效之fpOut仍得fpOut之訊息(不讀圖、不做缺圖檢查)', async function() {
             let c = mk('![a](missing.png)\n')
             let ok = await tryRun(c, c.fpOut)
-            assert.ok(String(ok.err && ok.err.message).includes('image file(s) do not exist'), 'valid fpOut reaches the image check') //缺圖為Error物件(非字串)
+            assert.ok(String(ok.err && ok.err.message).includes('image file(s) do not exist'), 'valid fpOut reaches the image check')
             for (let v of [undefined, '', 99999]) {
                 let r = await tryRun(c, v)
-                assert.ok(r.err === msgEmpty, 'entry check first')
+                assert.ok(r.err.message === msgEmpty, 'entry check first')
             }
         })
 
@@ -222,7 +222,7 @@ describe('unit-inputGuard 入口: 開頭BOM與fpOut', function() {
             }
             for (let v of [undefined, null, '']) {
                 let r = await tryRun(c, v, opt)
-                assert.ok(r.err === msgEmpty)
+                assert.ok(r.err.message === msgEmpty)
             }
             assert.ok(calls === 0, 'funProcFpOut not called')
             assert.ok(fs.existsSync(alt) === false, 'alt not written')
@@ -256,8 +256,8 @@ describe('unit-inputGuard 入口: 開頭BOM與fpOut', function() {
             catch (e) {
                 err = e
             }
-            assert.strict.equal(err, 'fpIn does not exist')
-            assert.strict.equal(err.includes('nope'), false)
+            assert.strict.equal(err instanceof Error, true)
+            assert.strict.equal(err.message, 'fpIn does not exist')
         })
 
         it('fpIn非字串: 同為固定訊息', async function() {
@@ -270,7 +270,8 @@ describe('unit-inputGuard 入口: 開頭BOM與fpOut', function() {
                 catch (e) {
                     err = e
                 }
-                assert.strict.equal(err, 'fpIn does not exist')
+                assert.strict.equal(err instanceof Error, true)
+                assert.strict.equal(err.message, 'fpIn does not exist')
                 assert.strict.equal(fs.existsSync(c.fpOut), false)
             }
         })

@@ -12,7 +12,6 @@ import uniq from 'lodash-es/uniq.js'
 import isbol from 'wsemi/src/isbol.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
-import ispm from 'wsemi/src/ispm.mjs'
 import replace from 'wsemi/src/replace.mjs'
 import html2str from 'wsemi/src/html2str.mjs'
 import pmSeries from 'wsemi/src/pmSeries.mjs'
@@ -36,6 +35,9 @@ let keysToMd2html = [
     'imgWidthMax',
     'debug', 'funLog',
 ]
+
+//opt之全部鍵: 於入口依此次序一次讀畢(快照, 每鍵一次), 其後改寫opt不影響該次轉換; debug與funLog在最後
+let keysOpt = ['imgFdLimit', 'linkBlank', 'tableHorizontalAlignmentCenter', 'htmlTemp', 'imgConvertToBase64', 'funProcFpOut', ...keysToMd2html]
 
 
 //imgConvertToBase64為true時, 內嵌於輸出html之圖片base64字元總量(各data URL長度之合計, 同圖多處引用逐處計)上限: 2^27字元, 約96MiB之PNG
@@ -119,9 +121,9 @@ let getSrcsetUrls = (v) => {
  *
  * 樣式類選項(opt.tableBorderColor至opt.imgWidthMax)之值寫入<style>或圖片之style屬性：給了而不合各鍵所列格式者改用預設(不reject)，undefined與null視為未給。下列之空白(fontFamilies除外)僅指tab、換行(LF、FF、CR)與半形空格；顏色、字型大小、對齊與最大寬度之字串可加!important
  *
- * @param {String} fpIn 輸入來源Markdown檔位置字串，不存在(含非字串)時reject 'fpIn does not exist'(訊息不帶路徑)
- * @param {String} fpOut 輸入轉出Html檔位置字串。須為可寫入之檔案路徑字串(不含NUL字元，不以分隔字元結尾，不為根、'.'、'..')，否則於任何轉換之前reject說明字串 'invalid fpOut: must be a non-empty string'、'invalid fpOut: must not contain a NUL character' 或 'invalid fpOut: must be a file path'(不含傳入之值)；有給funProcFpOut時此處仍須有效，funProcFpOut回傳之路徑則不另檢查
- * @param {Object} [opt={}] 輸入設定物件，預設{}。須為一般物件(原型為Object.prototype或null)，只讀其自有屬性，不讀原型鏈上之鍵；給了而非一般物件(陣列、函數、類別實例、原始值等)時依opt.imgFdLimit之規定reject
+ * @param {String} fpIn 輸入來源Markdown檔位置字串，不存在(含非字串)時reject 'fpIn does not exist'(訊息不帶路徑)；為符號連結者跟進，標題與圖片相對路徑以傳入之路徑為準
+ * @param {String} fpOut 輸入轉出Html檔位置字串。須為可寫入之檔案路徑字串(不含NUL字元，不以分隔字元結尾，不為根、'.'、'..')，否則於任何轉換之前reject，訊息為 'invalid fpOut: must be a non-empty string'、'invalid fpOut: must not contain a NUL character' 或 'invalid fpOut: must be a file path'(不含傳入之值)；有給funProcFpOut時此處仍須有效，funProcFpOut回傳之路徑則不另檢查
+ * @param {Object} [opt={}] 輸入設定物件，預設{}。須為一般物件(原型為Object.prototype或null)，只讀其自有屬性，不讀原型鏈上之鍵；各鍵於呼叫當下讀取一次，其後改寫不影響該次轉換；給了而非一般物件(陣列、函數、類別實例、原始值等)時依opt.imgFdLimit之規定reject
  * @param {Boolean} [opt.linkBlank=true] 輸入連結是否為另開新頁布林值，預設true
  * @param {Boolean} [opt.tableHorizontalAlignmentCenter=true] 輸入表格是否水平置中布林值，預設true
  * @param {String} [opt.tableBorderColor='#666'] 輸入表格邊框顏色 (CSS color)。格式：'#'加3、4、6或8位十六進位；rgb()、rgba()、hsl()、hsla()且括號內只含數字、逗號、小數點、%與空白；或只含英文字母之具名色字
@@ -144,14 +146,14 @@ let getSrcsetUrls = (v) => {
  * @param {String} [opt.textAlignH4='left'] 輸入h4對齊方式，預設'left'，格式同textAlignH1
  * @param {String} [opt.textAlignH5='left'] 輸入h5對齊方式，預設'left'，格式同textAlignH1
  * @param {String} [opt.textAlignH6='left'] 輸入h6對齊方式，預設'left'，格式同textAlignH1
- * @param {Number|String} [opt.imgWidthMax=null] 輸入圖片樣式給予最大寬度，可輸入數字500單位為px，或是字串例如'100%'，預設null。格式：大於等於0之數字或數字字串(單位px)；數字加單位之字串(單位限fontSizeUnit格式所列者)；或none、max-content、min-content、fit-content、stretch、inherit、initial、unset、revert、revert-layer
+ * @param {Number|String} [opt.imgWidthMax=null] 輸入圖片樣式給予最大寬度，可輸入數字500單位為px，或是字串例如'100%'，預設null。格式：大於等於0之有限數字或數字字串(單位px；數值-0同0，帶負號之字串不收)；數字加單位之字串(單位限fontSizeUnit格式所列者)；或none、max-content、min-content、fit-content、stretch、inherit、initial、unset、revert、revert-layer
  * @param {Boolean} [opt.debug=false] 輸入是否輸出警告布林值，須恰為true才生效，預設false。上列樣式類選項給了而不合格式、linkBlank、tableHorizontalAlignmentCenter、htmlTemp、imgConvertToBase64、funProcFpOut給了而非預期型別、或該鍵之讀取拋錯(存取器拋錯)時，警告其鍵名與預設值(不含傳入之值)，同一行程相同之警告只輸出一次
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，預設null。(1)上述debug警告：格式為(msg, { fn, reason, key })=>{}，僅debug為true時使用，未給則用console.warn。(2)圖表編號後仍對不上之{…}警告(其所列為md原文)：未給funLog(或非函數)時只以console.log輸出一行筆數('warning: N reference(s) match no figure/table name'，不含原文)；給了函數則改交funLog(msg, { fn, reason: 'unresolved', names })，msg同上之筆數訊息，原文{…}之陣列只在names，不再輸出至console，不須debug；檢查本身失敗時msg為'warning: failed to check unresolved references'、第二參數為{ fn, reason: 'failed', err }。funLog之拋錯與回傳之rejection皆忽略，不中斷轉換
  * @param {String} [opt.htmlTemp=null] 輸入模板字串，其內須取代{title}與{html}，{title}取代為來源檔名(不含副檔名)經HTML逸出(& < > " ' 與`轉為字元參照)之字串，預設null
- * @param {Boolean} [opt.imgConvertToBase64=true] 輸入本機圖片是否自動轉Base64內嵌布林值，預設true。md語法圖與原始<img>標籤之src皆以md所在資料夾解析路徑(絕對路徑則照用)，原始<img>之src值可為雙引號、單引號或無引號，同一行(同一段文字)可有任意多個，只處理<img>標籤之src屬性(data-src與其他標籤之src不處理)，程式碼區塊與行內程式碼內之文字不視為圖片引用；具通訊協定(如https:、data:)之網址不處理。true時輸出為自足html，各圖重新編碼為PNG內嵌，圖片總量過大(base64合計超過上限)則reject。false時不讀取、不轉碼，圖片src改寫為本機絕對路徑(Windows為反斜線形式，Word可解析；正斜線與百分比編碼不可)，輸出html不可攜，僅供同機之後續處理(如轉Word)。兩種模式下，圖片檔不存在皆reject，訊息列出全部缺圖路徑
- * @param {String} [opt.imgFdLimit=null] 輸入限定輸出中可載入資源之來源之資料夾字串，用於處理不受信任之md(例如服務端轉換請求之md時傳入其作業夾)，未給(undefined、null)不限。給了須為非空、非純空白(含全形空白與不換行空白)且不含NUL字元之字串，否則reject 'invalid opt.imgFdLimit: must be a non-empty string'(非字串或空字串)、'invalid opt.imgFdLimit: must be a non-blank string'(純空白)或 'invalid opt.imgFdLimit: must not contain a NUL character'(不改用預設)，經path.resolve後為限定資料夾(相對路徑依工作目錄)；另非一般物件之opt(陣列、類別實例、原始值、函數)不論是否帶本鍵皆reject 'invalid opt: must be a readable object'。給了有效值時，md轉出內容(不含htmlTemp)之各參照須合於下列規則，否則reject：(1)<img>之src(md語法圖與原始<img>)須為解析後位於限定資料夾內之本機檔(依實體位置判定，跟進junction與符號連結；限定資料夾本身不算)或data: URL；空值與只有錨點(#…)者無外部存取，維持原樣。其餘一律不允許：絕對路徑或..跳出限定資料夾、其他磁碟、\\起首之路徑(UNC、裝置命名空間與\\?\寫法，即使指向限定資料夾內亦同；以字串判定，不存取該路徑)、通訊協定(http:、https:、file:等)、協定相對(//)，以及輸出中未經本套件登記之相對路徑(如寫成<image>標籤者)。(2)其他可載入資源之參照只收data: URL、只有錨點(#…)與空值(不收任何路徑或網址)：srcset(各候選逐一判定)、poster、非<img>之src(video、audio、source、track、input、mglyph等)、background、href與xlink:href(svg之image、feImage、pattern、textPath等；超連結a、area與MathML元素除外)、style屬性與<style>內容與SVG呈現屬性(fill、stroke、filter、clip-path、mask、marker-start/mid/end、color-profile)及動畫之values、by內之url()；該等CSS值中之image-set()、image()、cross-fade()、src()、@import與progid:一律不收(CSS跳脫先還原後判定)。須使用者動作者(超連結、form action)與不載入者(cite、usemap)不在內；本套件自身之兩個樣式表<link>(highlight.js與KaTeX之CDN)不受限，開啟html之程式可能連網取得。判定於缺圖檢查與讀取任何圖檔之前，reject訊息固定且只含處數(如 '2 resource reference(s) are not allowed by opt.imgFdLimit')，不含路徑或網址。兩種imgConvertToBase64模式皆適用
- * @param {Function} [opt.funProcFpOut=null] 輸入處理輸出檔名函數，函數會傳入{fpOut,pretitle}，分別為原始輸出檔位置與提取Markdown內pretitle區文字，預設null
- * @returns {Promise} 回傳Promise，resolve回傳成功訊息，reject回傳錯誤訊息
+ * @param {Boolean} [opt.imgConvertToBase64=true] 輸入本機圖片是否自動轉Base64內嵌布林值，預設true。md語法圖與原始<img>標籤之src皆以md所在資料夾解析路徑(絕對路徑則照用)，原始<img>之src值可為雙引號、單引號或無引號，同一行(同一段文字)可有任意多個，只處理<img>標籤之src屬性(data-src與其他標籤之src不處理)，程式碼區塊與行內程式碼內之文字不視為圖片引用；原始<img>之src值照字面解讀，字元參照(&…;)與百分比編碼不解碼；圖片檔為符號連結者跟進；具通訊協定(如https:、data:)之網址不處理。true時輸出為自足html，各圖重新編碼為PNG內嵌，圖片總量過大(base64合計超過上限)則reject。false時不讀取、不轉碼，圖片src改寫為本機絕對路徑(Windows為反斜線形式，Word可解析；正斜線與百分比編碼不可)，輸出html不可攜，僅供同機之後續處理(如轉Word)。兩種模式下，圖片檔不存在皆reject，訊息列出全部缺圖路徑
+ * @param {String} [opt.imgFdLimit=null] 輸入限定輸出中可載入資源之來源之資料夾字串，用於處理不受信任之md(例如服務端轉換請求之md時傳入其作業夾)，未給(undefined、null)不限。給了須為非空、非純空白(含全形空白與不換行空白)且不含NUL字元之字串，否則reject 'invalid opt.imgFdLimit: must be a non-empty string'(非字串或空字串)、'invalid opt.imgFdLimit: must be a non-blank string'(純空白)或 'invalid opt.imgFdLimit: must not contain a NUL character'(不改用預設)，經path.resolve後為限定資料夾(相對路徑依工作目錄)；另非一般物件之opt(陣列、類別實例、原始值、函數)不論是否帶本鍵皆reject 'invalid opt: must be a readable object'。給了有效值時，md轉出內容(不含htmlTemp)之各參照須合於下列規則，否則reject：(1)<img>之src(md語法圖與原始<img>)須為解析後位於限定資料夾內之本機檔(依實體位置判定，跟進junction與符號連結；限定資料夾本身不算)或data: URL；空值與只有錨點(#…)者無外部存取，維持原樣。其餘一律不允許：絕對路徑或..跳出限定資料夾、其他磁碟、\\起首之路徑(UNC、裝置命名空間與\\?\寫法，即使指向限定資料夾內亦同；以字串判定，不存取該路徑)、通訊協定(http:、https:、file:等)、協定相對(//)，以及輸出中未經本套件登記之相對路徑(如寫成<image>標籤者)。(2)其他可載入資源之參照只收data: URL、只有錨點(#…)與空值(不收任何路徑或網址)：srcset(各候選逐一判定)、poster、非<img>之src(video、audio、source、track、input、mglyph等)、background、href與xlink:href(svg之image、feImage、pattern、textPath等；超連結a、area與MathML元素除外)、style屬性與<style>內容與SVG呈現屬性(fill、stroke、filter、clip-path、mask、marker-start/mid/end、color-profile)及動畫之values、by內之url()；該等CSS值中之image-set()、image()、cross-fade()、src()、@import與progid:一律不收(CSS跳脫先還原後判定)。須使用者動作者(超連結、form action)與不載入者(cite、usemap)不在內；本套件自身之兩個樣式表<link>(highlight.js與KaTeX之CDN)不受限，開啟html之程式可能連網取得。判定以{title}等字串取代後之最終內容為準，先於未解析引用之警告、缺圖檢查與讀取任何圖檔，reject訊息固定且只含處數(如 '2 resource reference(s) are not allowed by opt.imgFdLimit')，不含路徑或網址。兩種imgConvertToBase64模式皆適用
+ * @param {Function} [opt.funProcFpOut=null] 輸入處理輸出檔名函數，函數會傳入{fpOut,pretitle}，分別為原始輸出檔位置與提取Markdown內pretitle區文字，須回傳輸出檔位置，可為sync或async(回傳值一律await，thenable亦可)，預設null
+ * @returns {Promise} 回傳Promise，resolve回傳成功訊息，reject一律回傳Error物件(說明在message)；opt.funProcFpOut所拋或reject之值則原樣傳出
  * @example
  *
  * import w from 'wsemi'
@@ -188,7 +190,16 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
 
     //opt之讀取(dspec 輸入參數之檢測機制 V4、V5、K3): 只讀一般物件之自有屬性(不讀原型鏈), 每鍵只取一次, 讀取拋錯者視為未給
     //  只有imgFdLimit為K3例外之鍵(見下); 其餘鍵未給(undefined, null)取預設, 給了而非預期之型別者取預設, opt.debug時提示(不含值)
-    let rd = getOptReader('w-md2html WMd2html', opt)
+    let rd = getOptReader('w-md2html WMd2html', opt, { keys: keysOpt })
+
+    //fontFamilies, 陣列者取副本(其後改寫該陣列亦不影響該次轉換); 複製時拋錯者照原值, 由md2html判為不合格式
+    let fontFamilies = rd.read('fontFamilies')
+    try {
+        fontFamilies = Array.isArray(fontFamilies) ? Array.from(fontFamilies) : fontFamilies
+    }
+    catch (err) {
+        //複製時拋錯者照原值
+    }
 
     //imgFdLimit, 限定輸出中可載入資源之來源, 未給(undefined, null)不限; 屬資料範圍之K3例外: 給了而非字串、為空、純空白或含NUL字元即拒, 不改用預設
     //  以getOptReader之strictPath嚴格讀取(路徑類之K3例外鍵之單一實作, 判定與訊息同chkPath; 讀取一次, 讀取拋錯亦拒); 既讀本鍵, 非一般物件之opt(陣列, 類別實例, 原始值, 函數)一律拒(不論是否帶本鍵), 未給(undefined, null)之opt照常
@@ -205,17 +216,18 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
     //tableHorizontalAlignmentCenter
     let tableHorizontalAlignmentCenter = rd('tableHorizontalAlignmentCenter', true, isbol, 'a boolean', 'true')
 
-    //check
-    if (!fsIsFile(fpIn)) {
-        return Promise.reject('fpIn does not exist') //不回顯路徑(dspec V20, K9), 與w-md2docx之'fpInMd does not exist'同
+    //check, 跟進符號連結(指向一般檔案者照常轉換)
+    if (!fsIsFile(fpIn, { followLink: true })) {
+        return Promise.reject(new Error('fpIn does not exist')) //不回顯路徑(dspec V20, K9), 與w-md2docx之'fpInMd does not exist'同
     }
 
-    //fpOut之入口檢查(R-FPOUT-01): 須為可寫入之檔案路徑字串(非字串、空字串、含NUL、以分隔字元結尾或為根/./..者拒), 於任何轉換之前reject, 訊息為chkPath之說明字串(不含傳入之值), 與fpIn不存在同為字串reject
+    //fpOut之入口檢查(R-FPOUT-01): 須為可寫入之檔案路徑字串(非字串、空字串、含NUL、以分隔字元結尾或為根/./..者拒), 於任何轉換之前reject, 訊息為chkPath之說明字串(不含傳入之值)
+    //  本函數之reject一律為Error(R-REJECT-01)
     //  why: 過去不檢查, 無效之fpOut(undefined, 非字串, 空字串)要等轉換完才於writeFileSync拋出與fpOut無關之TypeError/ENOENT(缺圖等其他錯誤亦先於此現身, 難以辨認肇因)
     //  只檢查傳入之fpOut, funProcFpOut回傳之路徑不在此檢查(寫入時由fs處理)
     let msgFpOut = chkPath(fpOut, 'fpOut', { file: true })
     if (msgFpOut !== '') {
-        return Promise.reject(msgFpOut)
+        return Promise.reject(new Error(msgFpOut))
     }
 
     //轉絕對路徑
@@ -454,7 +466,8 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
         })
     }
 
-    //imgFdLimit之檢查: md2html轉出內容(mdh, 不含htmlTemp)之每一處可載入資源之參照, 有不允許者reject, 訊息固定且只含處數; 須於缺圖檢查與讀取任何圖檔之前呼叫
+    //imgFdLimit之檢查: md轉出內容(不含htmlTemp)之每一處可載入資源之參照, 有不允許者reject, 訊息固定且只含處數; 須於缺圖檢查與讀取任何圖檔之前呼叫
+    //  傳入之mdh須已做完全部字串取代(即寫入輸出之內容), 其後只准fillImgs寫入佔位符
     //  ①不允許之佔位符(登記時已判定, 含落於<textarea>, <title>等文字內者)
     //  ②輸出DOM(含<template>內容)之各元素: <img>之src非佔位符者(原始碼掃描不到而仍進入輸出之寫法, 如<image>標籤, <kbd>後之文字, <!-->之後等)只准空值, 錨點與data:;
     //    其餘參照依IMG_FD_REF_ATTRS與IMG_FD_CSS_ATTRS判定; <link>另准本套件自身之樣式表(清洗已移除使用者之<link>, 故輸出中者由本套件所加)
@@ -525,8 +538,8 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
             }
         })
 
-        //缺圖
-        let fpsNo = filter(map(ids, (i) => fpsImg[i]), (fp) => !fsIsFile(fp))
+        //缺圖, 跟進符號連結(指向一般檔案者為存在)
+        let fpsNo = filter(map(ids, (i) => fpsImg[i]), (fp) => !fsIsFile(fp, { followLink: true }))
         if (size(fpsNo) > 0) {
             throw new Error(`${size(fpsNo)} image file(s) do not exist:\n${join(fpsNo, '\n')}`)
         }
@@ -554,7 +567,11 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
             //轉碼, 依序處理以限制同時暫存之圖片量; 各檔轉一次, 同檔多處引用共用同一字串
             let nChar = 0
             for (let i of ids) {
-                urls[i] = await wi.base64(fpsImg[i], 'png')
+                let fp = fpsImg[i]
+                if (!fsIsFile(fp)) {
+                    fp = fs.realpathSync(fp) //符號連結: w-image-proc只收一般檔案, 改給指向之檔
+                }
+                urls[i] = await wi.base64(fp, 'png')
                 nChar += size(urls[i]) * cnt[i]
                 if (nChar > IMG_BASE64_MAX_CHARS) {
                     throw new Error(msgOver(nChar, nb, false))
@@ -718,9 +735,9 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
     md = await cvItemNum(md, '表')
     // console.log(md)
 
-    //phImg, 佔位符不得與md或模板內文字重複
+    //phImg, 佔位符不得與md、模板或標題({title}之值)內文字重複
     phImg = 'wmd2htmlimg'
-    while (md.includes(phImg) || htmlTemp.includes(phImg)) {
+    while (md.includes(phImg) || htmlTemp.includes(phImg) || title.includes(phImg)) {
         phImg += 'x'
     }
 
@@ -745,7 +762,7 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
         mergeStyle: true,
     }
     each(keysToMd2html, (key) => {
-        let v = rd.read(key)
+        let v = key === 'fontFamilies' ? fontFamilies : rd.read(key)
         if (v !== undefined) {
             optMd[key] = v
         }
@@ -770,12 +787,24 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
     //     throw new Error(`can not convert markdown`)
     // }
 
-    //h
-    let h = htmlTemp
+    //cvOut, 輸出文字之字串取代, 對模板與md轉出內容各做一次
+    let cvOut = (s) => {
 
-    //replace, 模板符號
-    h = replace(h, '{html}', mdh)
-    h = replace(h, '{title}', title)
+        //模板符號
+        s = replace(s, '{title}', title)
+
+        //隱藏markedFootnote會自動添加的h2且無法更換Footnotes, 故於style設定強制隱藏, 避免轉docx時仍會出現, 注意不能刪除否則語音閱讀器查不到關聯, 也不能用display:none會於md2html被清除
+        s = replace(s, '<h2 id="footnote-label" class="sr-only">Footnotes</h2>', '<h2 id="footnote-label" class="sr-only" style="height:0px; line-height:0px; min-height:0px; overflow:hidden;">Footnotes</h2>')
+
+        //li不能於head給予style無法轉docx, 改為個別給予style, 且margin不支援rem須給px
+        s = s.replaceAll(`<li>`, `<li style="margin:7px 0;">`)
+
+        return s
+    }
+
+    //h, md轉出內容先做完全部字串取代, 再原樣接入模板之各{html}處: 使imgFdLimit檢查之內容即寫入輸出之內容(R-IMGFD-01)
+    mdh = cvOut(mdh)
+    let h = join(map(split(htmlTemp, '{html}'), (s) => cvOut(s)), mdh)
     // h = replace(h, '{fontFamilies}', fontFamilies)
     // h = replace(h, '{fontSizeDef}', fontSizeDef)
     // h = replace(h, '{fontSizeH1}', fontSizeH1)
@@ -796,14 +825,9 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
     // h = replace(h, '{tableBorderColor}', tableBorderColor)
     // console.log('h', h)
 
-    //隱藏markedFootnote會自動添加的h2且無法更換Footnotes, 故於style設定強制隱藏, 避免轉docx時仍會出現, 注意不能刪除否則語音閱讀器查不到關聯, 也不能用display:none會於md2html被清除
-    if (true) {
-        h = replace(h, '<h2 id="footnote-label" class="sr-only">Footnotes</h2>', '<h2 id="footnote-label" class="sr-only" style="height:0px; line-height:0px; min-height:0px; overflow:hidden;">Footnotes</h2>')
-    }
-
-    //li不能於head給予style無法轉docx, 改為個別給予style, 且margin不支援rem須給px
-    if (true) {
-        h = h.replaceAll(`<li>`, `<li style="margin:7px 0;">`)
+    //限定圖片來源(imgFdLimit), 先於警告、缺圖檢查與讀取任何圖檔; 其後只有fillImgs寫入佔位符
+    if (imgFdLimit !== null) {
+        await chkImgFdLimit(mdh)
     }
 
     //圖表編號與模板符號取代後仍對不上任何圖表名之{…}會原樣殘留於輸出, 輸出警告, 不中斷轉換
@@ -836,20 +860,12 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
         warn('warning: failed to check unresolved references', { reason: 'failed', err })
     }
 
-    //限定圖片來源(imgFdLimit), 於缺圖檢查與讀取任何圖檔之前
-    if (imgFdLimit !== null) {
-        await chkImgFdLimit(mdh)
-    }
-
     //圖片src寫入(缺圖或base64總量過大則reject), 於警告偵測之後, 使其解析之html不含base64資料
     h = await fillImgs(h)
 
-    //funProcFpOut
+    //funProcFpOut, sync或async皆可, 回傳值一律await(不先判定是否為Promise, thenable與自設Symbol.toStringTag之Promise亦取其結果)
     if (isfun(funProcFpOut)) {
-        fpOut = funProcFpOut({ fpOut, pretitle })
-        if (ispm(fpOut)) {
-            fpOut = await fpOut
-        }
+        fpOut = await funProcFpOut({ fpOut, pretitle })
     }
     // console.log('fpOut', fpOut)
 

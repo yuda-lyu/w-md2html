@@ -58,13 +58,13 @@
 - 規則:`div[data-for="tab"]` 之屬性套用至其後第一張表格(md 或 html 表格),處理後移除標記;屬性全集、語意與處理順序如下.使用端需求出處:Gitea #112、#113(2026-11-09).單一擁有者:`src/md2html.mjs` 之 data-for="tab" 區段與其上之內部輔助函數(`addStyle`、`getColMap`、`parseCols`、`pickProps`、`cellKey`、`canMerge`、`sameCell`、`mergeCellsH`、`mergeCellsV`).
   1. **逐欄樣式依邏輯欄**:`data-style-th-{n}`/`data-style-td-{n}` 之 n 為 0 起算之欄索引;表內有實際跨列或跨欄之 cell 時,依邏輯欄定位——`getColMap` 計入上方 rowspan 與左方 colspan 所佔之格,rowspan 不跨 thead/tbody/tfoot 區段(超出者截至區段末列,`rowspan=0` 為至區段末列),跨欄之格只在起始欄套用.why:過去以「該列第 n 個 th/td」定位,rowspan 下方各列少了左側之格而錯欄或漏套.
   2. **無跨列跨欄之表維持舊定位**:同列第 n 個同標籤(th 或 td)之 cell,混用 th/td 之列照舊(`data-style-td-0` 為該列第 0 個 td).why:使用端之既有輸出須逐位元組不變(主控裁示);邏輯欄於此類表與舊定位只在「混用 th/td 之列」不同.
-  3. **行內 code 繼承儲存格字級**:表內每個 code 取其所在 th/td 最終 style(全域與逐欄套用後)之 `font-size`、`mso-line-height-rule`、`line-height`(同名取最後者,與 CSS 後宣告優先一致),依此順序寫入 code 之 style,置於 code 自帶 style 之前(自帶者優先).why:Word 匯入 html 時 code 不繼承 th/td 之 inline 字級,於固定行高下被裁切.表外之 code 不處理.
+  3. **行內 code 繼承儲存格字級**:表內每個 code 取其所在 th/td 最終 style(全域與逐欄套用後)之 `font-size`、`mso-line-height-rule`、`line-height`(同名宣告之取捨同 CSS,見下),依此順序寫入 code 之 style,置於 code 自帶 style 之前(自帶者優先).why:Word 匯入 html 時 code 不繼承 th/td 之 inline 字級,於固定行高下被裁切.表外之 code 不處理.`pickProps` 對同名宣告之取捨(2026-12-28,md1740;R-TABLE-02 共用):值為空(含只有 `!important`)者略過,帶 `!important` 者不被其後未帶者取代,其餘取最後者;寫入 code 之值去除 `!important`,其餘照原樣(CSS 繼承只取生效之值,優先度不隨之傳遞;帶著寫入會蓋過 code 自帶之 `style` 與 `data-style-code`,與「自帶者優先」不合).不判其他無效值(如 `font-size:abc`),該類照原樣寫入.
   4. **`data-style-code`**:附加於表內全部 code 之 style(位於繼承值之後、code 自帶 style 之前),缺結尾 `;` 者補之.
   5. **`data-merge-h="0,1,2"`**:同一列內,指定欄之間邏輯欄相鄰且 `innerHTML`(去頭尾空白)相同者合併為一格(colspan,刪除右側之格,保留最左格之內容與樣式);thead/tbody/tfoot 之列皆適用;被上方 rowspan 佔住之欄不算相鄰.
   6. **`data-merge-v="0,1"`**:各 tbody 內,指定欄上下相鄰且內容相同者合併為一格(rowspan,刪除下方之格);依列出順序為階層,後面列出之欄只在前面列出之各欄之同一合併區塊內才合併(2026-12-14 起 README 〈Table Markup〉之同句已由「後列之欄」改為此措辭,因「列」易誤為表格之列);僅 tbody(thead/tfoot 刻意不併);各 tbody 獨立.
   7. **`data-merge-keep="true"`**:第一個 `data-merge-v` 欄之各區塊不跨頁——區塊內各列加 `page-break-inside:avoid`(Word 之 cantSplit),非末列各格內容外包 `<div style="page-break-after:avoid;">`(Word 之 keepNext);須有有效之 `data-merge-v`.
   8. **處理順序**:全域樣式 → 逐欄樣式 → code 繼承 → 左右合併 → 上下合併 → 不跨頁.逐欄樣式先於合併,故合併格保留其欄之樣式;左右合併後之格不再參與上下合併,故跨整列之分類列切斷上下合併.標記處理先於 `tableHorizontalAlignmentCenter` 之外包.
-  9. **無效值視為未給,不拋錯、不影響其餘處理**(依 `輸入參數之檢測機制.md` K3 之精神:選填之值給了而不合,改用未給;此為 md 內容之標記屬性,非函數 opt):欄索引逗號分隔,各項去頭尾空白後須為 `^\d+$` 且為安全整數,重複者取一次,無效之項略過(含超出欄數者無對應 cell,無作用);`data-merge-keep` 只有去頭尾空白後等於 `true`(全小寫,同 B2 廣義布林)才啟用;標記後無表格者只移除標記.
+  9. **無效值視為未給,不拋錯、不影響其餘處理**(依 `輸入參數之檢測機制.md` K3 之精神:選填之值給了而不合,改用未給;此為 md 內容之標記屬性,非函數 opt):欄索引逗號分隔,各項去頭尾空白後須為 `^\d+$` 且為安全整數,重複者取一次,無效之項略過;超出欄數者亦略過(2026-12-28,md1740:`getColMap` 回傳邏輯欄數 `nCol`,`colsV` 先濾除 `>= nCol` 者,使其不成為合併之階層,也不使 `data-merge-keep` 對各列生效;`colsH` 之超出者無對應 cell,本無作用,不另濾);`data-merge-keep` 只有去頭尾空白後等於 `true`(全小寫,同 B2 廣義布林)才啟用;標記後無表格者只移除標記.
   10. **合併之保守判準**:空白格(`innerHTML` 去頭尾空白為空)不合併;th 與 td 不互併;已有 rowspan/colspan(含先行左右合併而成之 colspan)之格不參與;內容以 `innerHTML` 比對(含行內 code 已繼承之 style),同字而格式不同者不合併.
 - 盤點指令:`git grep --untracked -nE "kpCol|hasSpan|colsH|colsV|mergeKeep" -- src`;表格標記屬性全集:`git grep --untracked -noE "data-(style|merge)-[a-z]+(-\{n\})?" -- src README.md test/report.md`.
 - 站點全集與判準(2026-11-09):
@@ -93,7 +93,7 @@
 | code 之位置 | 判準 |
 |---|---|
 | 標記表(`data-for="tab"`)之 th/td 內 | 標記段處理(R-TABLE-01(3),三項繼承 + `data-style-code`),通用段略過 |
-| 未標記之 md 表格、手寫 html 表格之 th、td 內(含 `pre > code`、多個 code、儲存格內之區塊元素內) | 已套:只取 inline `font-size`(同名取最後者、屬性名大小寫不分) |
+| 未標記之 md 表格、手寫 html 表格之 th、td 內(含 `pre > code`、多個 code、儲存格內之區塊元素內) | 已套:只取 inline `font-size`(同名宣告之取捨見 R-TABLE-01(3)、屬性名大小寫不分) |
 | th/td 無 inline `font-size` | 不加 `style`,輸出逐字不變 |
 | code 自帶 `style` 含 `font-size` | 自帶者在後而優先(已套,有測試) |
 | 巢狀表(標記表之儲存格內之未標記表) | 由標記段處理(迴圈含巢狀表之 code),取內層儲存格之字級(已套,有測試) |
@@ -138,7 +138,7 @@
 | `fontSizeScale` | 同上(乘數) | `isnum` 且大於等於 0 之有限數,**且與最大基數(20)之積為有限數**(R-FONTSCALE-01,2026-12-14) | `1` | 數值鍵;過去 `1e308` 使預設字級寫出 `Infinitypt` |
 | `fontSizeDef`、`fontSizeH1`~`H6`、`fontSizeP`、`fontSizeTab`、`fontSizeCode` | styleDef 之 `font-size` | **數字**:有限且大於 0,且乘 `fontSizeScale` 後仍有限者,輸出 `n*fontSizeScale+fontSizeUnit`(與 JSDoc 一致,2026-12-12 主控裁示 ①;修前被忽略,如 `fontSizeH1:30` 得 `20pt`);**字串**:數字(可帶單位)、字型大小關鍵字、CSS-wide 關鍵字,可 `!important`,原樣使用 | 基數×`fontSizeScale`+`fontSizeUnit`,`opt.debug` 時提示 | 單一尺寸值;不收函數寫法;`0`、`-0`、負數、`NaN`、`±Infinity`、乘積溢位者、非字串非數字者皆取預設 |
 | `textAlignH1`~`H6` | styleDef 之 `text-align` | `left`、`right`、`center`、`justify`、`justify-all`、`start`、`end`、`match-parent`、CSS-wide 關鍵字;可 `!important` | `left` | 列舉 |
-| `imgWidthMax` | 圖片 `style` 之 `max-width` | 數字或數字字串(大於等於 0,去前後空白後補 `px`);字串:數字加單位、`none`、`max-content`、`min-content`、`fit-content`、`stretch`、CSS-wide 關鍵字;可 `!important` | 不設 `max-width` | 尺寸值 |
+| `imgWidthMax` | 圖片 `style` 之 `max-width` | 數字或數字字串(大於等於 0 之**有限數**,去前後空白後補 `px`;2026-12-28 起 `'1e400'` 不收;數值 `-0` 等於 0 故得 `0px`,帶負號之字串 `'-0'` 依格式不收,兩者刻意不同);字串:數字加單位、`none`、`max-content`、`min-content`、`fit-content`、`stretch`、CSS-wide 關鍵字;可 `!important` | 不設 `max-width` | 尺寸值 |
 
 - 不寫入 `<style>` 或 html 屬性之選項:`linkBlank`、`tableHorizontalAlignmentCenter`(布林,輸出固定字串)、`mergeStyle`、`debug`、`funLog`、`funWalkTokens`、`imgConvertToBase64`、`imgFdLimit`、`funProcFpOut`;`htmlTemp` 為呼叫端之原樣模板,刻意不檢查.
 - 盤點指令:`git grep --untracked -nE "\brd\(|rd\.strict\(|getFontSize\(|getTextAlign\(" -- src`(2026-12-12 起 `getStyleOpt` 併入 R-OPTREAD-01 之 `rd`);判準:新增之選項值若寫入 styleDef 或 html 屬性,須經 `rd` 以明定之格式判定並補入上表.

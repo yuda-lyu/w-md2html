@@ -708,6 +708,80 @@ describe('unit-imgFdLimit 限定圖片來源資料夾(opt.imgFdLimit)', function
 
     })
 
+    //規格: 檢查以全部字串取代({title}, 腳註標題, 清單項)之後之最終內容為準, 其後只有佔位符之寫入
+    describe('給了imgFdLimit: 以取代之後之最終內容為準', function() {
+
+        //以指定之檔名轉換(檔名即{title}之值), 回傳{html, msg}
+        let runAs = async (c, name, md, opt = {}) => {
+            let fpIn = path.join(c.job, `${name}.md`)
+            let fpOut = path.join(c.fd, 'out.html')
+            fs.rmSync(fpOut, { force: true })
+            fs.writeFileSync(fpIn, md, 'utf8')
+            let msg = null
+            try {
+                await WMd2html(fpIn, fpOut, opt)
+            }
+            catch (err) {
+                msg = err.message
+            }
+            return { msg, html: fs.existsSync(fpOut) ? fs.readFileSync(fpOut, 'utf8') : null }
+        }
+
+        it('md內之{title}以取代後之內容檢查, 不合者reject', async function() {
+            let c = mk('title-no')
+            let md = '<p style="background:{title}">t</p>'
+            let h = (await runAs(c, 'url(in.png)', md)).html
+            assert.strict.equal(h.includes('style="background:url(in.png)"'), true) //前提: 未給時之輸出含該參照
+            assert.strict.deepEqual(await runAs(c, 'url(in.png)', md, { imgFdLimit: c.job }), { msg: msgNo(1), html: null })
+        })
+
+        it('md內之{title}取代後合於限制者允許, 輸出與未給時相同', async function() {
+            let c = mk('title-ok')
+            for (let [name, md] of [
+                ['red', '<p style="background:{title}">t</p>\n\n![a](in.png)'],
+                ['#a', '<img src="in.png" srcset="{title} 2x">'],
+            ]) {
+                let r = await runAs(c, name, md)
+                assert.strict.equal(r.html.includes(`"${name === 'red' ? 'background:red' : '#a 2x'}"`), true) //前提: 取代後之值留在輸出
+                assert.strict.deepEqual(await runAs(c, name, md, { imgFdLimit: c.job }), r)
+            }
+        })
+
+        it('各取代只做一次: 檔名含{title}或{html}字面者照原樣, md與htmlTemp內皆同', async function() {
+            let c = mk('title-once')
+            let htmlTemp = '<html><head><title>{title}</title></head><body><ul><li>t</li></ul>{html}<hr>{html}</body></html>'
+            for (let opt of [{ htmlTemp }, { htmlTemp, imgFdLimit: c.job }]) {
+                let { html } = await runAs(c, 'a{title}{html}b', '本文 {title} 完\n\n- 項\n', opt)
+                assert.strict.equal(html.includes('<title>a{title}{html}b</title>'), true)
+                assert.strict.equal(html.split('<p>本文 a{title}{html}b 完</p>').length - 1, 2) //{html}有兩處, 皆填入
+                assert.strict.equal(html.split('<li style="margin:7px 0;">').length - 1, 3)
+                assert.strict.equal(html.includes('<li>'), false)
+            }
+        })
+
+        it('檔名與圖片佔位符同形者不視為佔位符', async function() {
+            let c = mk('title-ph')
+            let md = '![a](in.png)\n\n<image src="{title}">'
+            let { html } = await runAs(c, 'wmd2htmlimg0', md, { imgConvertToBase64: false })
+            let { window } = new JSDOM(html)
+            let srcs = [...window.document.querySelectorAll('img')].map((el) => el.getAttribute('src'))
+            window.close()
+            assert.strict.deepEqual(srcs, [c.inPng, 'wmd2htmlimg0'])
+            assert.strict.equal((await runAs(c, 'wmd2htmlimg0', md, { imgFdLimit: c.job })).msg, msgNo(1))
+        })
+
+        it('md內與圖片佔位符同形之文字不視為佔位符', async function() {
+            let c = mk('md-ph')
+            let md = '![a](in.png)\n\n<video src="wmd2htmlimg0"></video>'
+            let { html } = await runAs(c, 'in', md, { imgConvertToBase64: false })
+            let { window } = new JSDOM(html)
+            let srcs = [...window.document.querySelectorAll('img, video')].map((el) => el.getAttribute('src'))
+            window.close()
+            assert.strict.deepEqual(srcs, [c.inPng, 'wmd2htmlimg0'])
+        })
+
+    })
+
     describe('給了imgFdLimit: 時機與訊息', function() {
 
         //規格: 訊息固定, 只含處數(逐處計, 同一檔引用兩次計兩處)
@@ -743,6 +817,17 @@ describe('unit-imgFdLimit 限定圖片來源資料夾(opt.imgFdLimit)', function
                 assert.strict.deepEqual(reads, [])
             })
         }
+
+        //規格: 檢查先於副作用(dspec V17), reject者不先發出未解析引用之警告; 通過者照常警告
+        it('先於未解析引用之警告', async function() {
+            let c = mk('before-warn')
+            let calls = []
+            let opt = { imgFdLimit: c.job, funLog: (msg, info) => calls.push(info.reason) }
+            await no(c, '本文{甲}\n\n![a](../outside/secret.png)', opt, msgNo(1))
+            assert.strict.deepEqual(calls, [])
+            await ok(c, '本文{甲}\n\n![a](in.png)', opt)
+            assert.strict.deepEqual(calls, ['unresolved'])
+        })
 
         //夾內之缺圖照舊以缺圖訊息列出路徑
         it('夾內缺圖仍為缺圖錯誤', async function() {

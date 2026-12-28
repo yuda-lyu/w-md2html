@@ -29,7 +29,8 @@
 
 ## R-JSDOM-01 Node 端對 jsdom 之依賴限於下列面向;輸出不得隨 jsdom 之 CSS 引擎序列化而變
 
-- 規則:①`tableHorizontalAlignmentCenter` 將 table 設 inline-table 時,只於 `style` 屬性末尾附加 `display: inline-table;`(`setInlineTable`,前值未以 `;` 結尾先補;既有 display 帶 `!important` 則附加之宣告亦帶;已為 `inline-table` 不重複),**不得以 `el.style.xxx = …` 賦值**(賦值會使整串 style 由 DOM 實作重新序列化);外包 div 以 `setAttribute('style', 'text-align: center;')`.②`new JSDOM(html)` 只用預設選項(不設 `runScripts`、`resources`),建構子回傳即視為完整解析,不讀 `readyState`、不等 `load`、不用 `getComputedStyle`、不用 canvas.③`rowSpan`/`colSpan` 直接用 DOM 之 IDL 值(已夾限),不自行 `parseInt`.
+- 規則:①`tableHorizontalAlignmentCenter` 將 table 設 inline-table 時,只於 `style` 屬性末尾附加 `display: inline-table;`(`setInlineTable`,前值未以 `;` 結尾先補;既有 display 帶 `!important` 則附加之宣告亦帶;已為 `inline-table` 不重複),**不得以 `el.style.xxx = …` 賦值**(賦值會使整串 style 由 DOM 實作重新序列化);外包 div 以 `setAttribute('style', 'text-align: center;')`.②`new JSDOM(html)` 只用預設選項(不設 `runScripts`、`resources`),建構子回傳即視為完整解析,不讀 `readyState`、不等 `load`、不用 `getComputedStyle`、不用 canvas.③`rowSpan`/`colSpan` 直接用 DOM 之 IDL 值(已夾限),不自行 `parseInt`.⑨(2026-12-28)`md2html` 於 Node 端建立 DOM 之前以 `setTimeout(…, 0)` 讓出一次事件迴圈;瀏覽器端用頁面之 `document`,不讓出.
+- why⑨:jsdom 以 `WeakRef` 存取其物件,被讀取過之 `WeakRef` 依規範於同一工作(含其全部微任務)結束前不得回收.本套件之轉換除此之外只有微任務,使用端以迴圈連續 `await` 時全部轉換同屬一個工作,先前之 DOM 皆無從回收:堆積上限 350 MB 時不到 400 份小型 md 即因記憶體不足而行程中止,改後 400 份之堆積維持約 100 MB.另試只補 `window.close()` 者照樣中止.
 - why①:jsdom 31 之 CSS 引擎重寫,對 `el.style` 賦值後整串 style 之序列化結果與 30.x 不同:`page-break-*` 被改寫為 `break-*`(Word 匯入只認 `page-break-*`)、`-webkit-` 前綴被移除、字型名引號被拿掉、簡寫重排與值正規化;30.x 則靜默丟棄大寫屬性名、`mso-*`、`filter`、不合法宣告(31 同樣丟 `mso-*`、`filter`).改以字串附加後,輸出與 jsdom 版本、瀏覽器引擎皆無關(同一份 src 於 jsdom 30.1.3、31.0.0 之輸出逐字相同;HeadlessChrome 156 與 Node 端相同).
 - 單一擁有者:`src/md2html.mjs` 之 `setInlineTable`(含其呼叫處);`src/WMd2html.mjs` 之 `getUnresolvedRefs`、`chkImgFdLimit`(R-IMGFD-01).
 - 盤點指令:①`git grep -n -E "\.style(\.[A-Za-z]+)* *=[^=]" -- src`,判準:`.style` 賦值 0 處(`.style` 只出現在 `setInlineTable` 之讀取 `.style.display`、`.style.getPropertyPriority`,及說明註解);②`git grep -n -E "getComputedStyle|runScripts|resources *:|readyState|createCanvas|getContext|fromURL|fromFile|\.serialize\(" -- src`,判準:0 命中;③`git grep -n "new JSDOM" -- src`,判準:恰 3 處(`md2html.mjs` `new JSDOM('')`、`WMd2html.mjs` `new JSDOM(html)`〔`getUnresolvedRefs`〕與 `new JSDOM(mdh)`〔`chkImgFdLimit`〕),皆無第二個引數(預設選項).
@@ -46,12 +47,14 @@
 | `test/unit-imgPath.test.mjs:63、544` `new JSDOM(html)` | 測試端解析輸出 | 同上 | 不受影響 |
 | `src/WMd2html.mjs` `chkImgFdLimit`:`new JSDOM(mdh)` 後同步 `querySelectorAll`、`attributes`、`namespaceURI`、`textContent`、`window.HTMLTemplateElement`、`template.content`、`window.close()`(2026-12-11,R-IMGFD-01) | 建構子回傳完整解析;parse5 之標籤改寫(`<image>`→`img`) | (2026-12-11 新增站點) | 以 R-IMGFD-01 之測試鎖定 |
 
-- 測試:`test/unit-md2html-jsdom.test.mjs` 27 條——table 之 style 不改寫與 display 覆寫 13 條(①)、jsdom 行為契約 6 條(②③:預設選項即完整解析 8 型、片段解析、rowSpan/colSpan 夾限、畸形跨度不丟錯、宣告主版號與已安裝一致且 Node 符合 engines、1000 層巢狀)、未解析引用警告於含 script/外部資源之自訂模板 8 條(②);另 `test/md2html.test.mjs` 之 table 置中既有案.指令:`npx mocha --no-parallel "test/unit-md2html-jsdom.test.mjs" --timeout 180000`
+- 測試:`test/unit-md2html-jsdom.test.mjs` 29 條——連續轉換之記憶體 2 條(⑨:轉換期間已排定之計時器會執行;堆積上限 160 MB 之子行程連續轉換 120 份)、table 之 style 不改寫與 display 覆寫 13 條(①)、jsdom 行為契約 6 條(②③:預設選項即完整解析 8 型、片段解析、rowSpan/colSpan 夾限、畸形跨度不丟錯、宣告主版號與已安裝一致且 Node 符合 engines、1000 層巢狀)、未解析引用警告於含 script/外部資源之自訂模板 8 條(②);另 `test/md2html.test.mjs` 之 table 置中既有案.指令:`npx mocha --no-parallel "test/unit-md2html-jsdom.test.mjs" --timeout 180000`
 - 驗證紀錄(2026-11-14,jsdom 30.1.3 → 31.0.0):①**修前紅**:未調適之 src(以 el.style 賦值)配 jsdom 31 跑新測試 10 敗、17 綠(綠者為 jsdom 行為與警告之守衛案).②**變異**:`setInlineTable` 拿掉 `!important` 分支、拿掉已為 inline-table 之早退、改為「已有 display 即不覆寫」、`getUnresolvedRefs` 於首個 `<script` 截斷,4 種全被抓到(1、1、3、6 條敗).③**等價比對**(L3):同一份輸入(md 207 份×2 組選項=414、WMd2html 26、jsdom 探測 133,共 573)於 30.1.3 與 31.0.0 各跑兩次,同版兩次逐位元組相同(決定性);調適後 src 於兩版輸出 0 差異(md 414、WMd2html 26);調適前 src 兩版差異 24/414,皆僅 `<table style>` 屬性值(其餘逐位元組相同).④**瀏覽器端**:以 w-package-tools 之 `rollupFile` 將 src 打包至暫存夾,headless Chromium 156 載入實跑 9 案與 Node 端預期逐字相同.⑤`npm audit --omit=dev` 0 vulnerabilities.
+- `window.close()`(2026-12-28 量測,md1740;各份之間有讓出事件迴圈,未讓出者見 why⑨):`md2html` 之 `new JSDOM('')` 不呼叫 `close()`,`WMd2html` 之兩處未置於 `finally`,皆**刻意不改**:預設選項下 window 沒有計時器、腳本或載入中之資源,失去參照即由 GC 回收.同一份 md(約 40 節)連續轉換 200 次,不關閉與關閉之堆積於第 200 次為 42.8 與 44.1 MB、RSS 為 394.6 與 397.2 MB,以 `WeakRef` 計仍存活之 window 為 0 與 1 個.改用 `runScripts`、`resources` 或計時器時須重量.
 - 已知限制:巢狀深度——轉換遞迴上限在 jsdom/parse5 之 `innerHTML` 序列化(`serializeElement` 遞迴),未預熱行程約 2200 層通過、2300 層丟 `Maximum call stack size exceeded`(30.1.3 與 31.0.0 相同,每次新行程階梯探測各 3 次);已預熱行程可更深(6000 層邊界成敗不定);屬既有限制,範圍外未修.
 
 ## R-OPTREAD-01 選項只讀自有屬性,經 `getOptReader` 讀取(dspec V4、K3)
 
+- **入口快照**(2026-12-28,md1740;dspec V11):`WMd2html` 於第一個 `await` 之前以 `getOptReader(…, { keys: keysOpt })` 依序讀畢全部鍵(`imgFdLimit` 最先,`debug`、`funLog` 最後),`fontFamilies` 為陣列者另取副本,其後改寫 `opt` 不影響該次轉換.`WMd2html` 新增之鍵須加入 `keysOpt`(轉給 `md2html` 者加入 `keysToMd2html`).`md2html` 之全部 `rd(` 皆在第一個 `await` 之前,不需預讀.
 - 規則(2026-12-12,主控裁示 ④):`md2html` 與 `WMd2html` 讀 `opt` 一律經 wsemi `getOptReader(tag, opt)` 之 `rd(key, 預設, 檢查, 描述, 預設描述)`(`WMd2html` 另以 `rd.strict` 讀 `imgFdLimit`,以 `rd.read(key)` 取得須透傳給 `md2html` 之 21 個樣式鍵與 `debug`、`funLog` 之原始快照);**不用 lodash `get`**(會走原型鏈:`Object.prototype.fontSizeH1 = …` 汙染、類別實例之繼承屬性皆被當成選項).`opt` 非一般物件(類別實例、陣列、函數、`Object.create(...)`、原始值)時一般鍵一律不讀(取預設);每鍵只讀一次(getter 只呼叫一次、讀取拋錯視為未給、`rd.status` 記 `unreadable`).
 - `WMd2html` 傳給 `md2html` 之 `optMd` 為**明列之鍵傳遞**(模組層 `keysToMd2html`:`tableBorderColor`、`fontFamilies`、`fontSizeUnit`、`fontSizeScale`、`fontSizeDef`、`fontSizeH1`~`H6`、`fontSizeP`、`fontSizeTab`、`fontSizeCode`、`textAlignH1`~`H6`、`imgWidthMax`、`debug`、`funLog`)加固定之 `linkBlank`、`tableHorizontalAlignmentCenter`、`funWalkTokens`、`mergeStyle: true`,**不再 `{...opt}` 展開**(展開會多讀 getter 一次、帶入非列舉屬性之差異與其他鍵).逐鍵轉給之細則(外審 #2):`rd.read(key)` 非 `undefined` 者以資料屬性轉給(自有之不可列舉屬性亦轉給,與直接呼叫 `md2html` 一致);`rd.status(key) === 'unreadable'`(getter 拋錯)者以拋錯之存取器轉給,使 `md2html` 讀取時同樣視為未給,且 `opt.debug` 之提示(reason `unreadable`,經 `funLog`)可見,不因 `WMd2html` 先讀過而漏提示.新增被 `md2html` 讀取之鍵須同時加入 `keysToMd2html`(由 `test/unit-optReader.test.mjs` 之「21 鍵逐一透傳」守住).
 - 站點全集與判準:
@@ -95,9 +98,32 @@
 
 ## R-FPOUT-01 `WMd2html` 之 `fpOut` 須於任何轉換之前檢查
 
-- 規則(2026-12-14,排程第 1035 項 MD4):`fpOut` 須為可寫入之檔案路徑字串,以 wsemi `chkPath(fpOut, 'fpOut', { file: true })` 判定(單一實作,與 `rd.strictPath` 共用 `_chkPathMsg`);非空字串、不含 NUL、不以 `/` 或 `\` 結尾、最末段不為 `.`／`..`、不為根(磁碟根、UNC 分享根)、不為 `\\.\` 裝置命名空間;不合者於**任何轉換之前**回傳 `Promise.reject(<說明字串>)`(字串 reject,同 `fpIn does not exist` 之風格),訊息 `invalid fpOut: must be a non-empty string`、`…must not contain a NUL character`、`…must be a file path`,不含傳入之值(dspec V19、V20).置於 `fpIn` 存在檢查之後(兩者皆無效時先報 `fpIn`);**無條件**:有給 `funProcFpOut` 時此處仍須有效,`funProcFpOut` 回傳之路徑不另檢查(寫入時由 fs 處理).
+- 規則(2026-12-14,排程第 1035 項 MD4):`fpOut` 須為可寫入之檔案路徑字串,以 wsemi `chkPath(fpOut, 'fpOut', { file: true })` 判定(單一實作,與 `rd.strictPath` 共用 `_chkPathMsg`);非空字串、不含 NUL、不以 `/` 或 `\` 結尾、最末段不為 `.`／`..`、不為根(磁碟根、UNC 分享根)、不為 `\\.\` 裝置命名空間;不合者於**任何轉換之前**回傳 `Promise.reject(new Error(<說明>))`(2026-12-28 前為字串 reject,見 R-REJECT-01),訊息 `invalid fpOut: must be a non-empty string`、`…must not contain a NUL character`、`…must be a file path`,不含傳入之值(dspec V19、V20).置於 `fpIn` 存在檢查之後(兩者皆無效時先報 `fpIn`);**無條件**:有給 `funProcFpOut` 時此處仍須有效,`funProcFpOut` 回傳之路徑不另檢查(寫入時由 fs 處理).`funProcFpOut` 之回傳值一律 `await`,不以 `ispm` 先判定(2026-12-28;thenable 與自設 `Symbol.toStringTag` 之 Promise 亦取其結果);盤點 `git grep --untracked -nE "ispm\(|ispm\.mjs" -- src` 應為 0 命中(對照:同式把 `ispm` 換成 `isfun` 應有命中).
 - why:過去不檢查,無效之 `fpOut`(`undefined`、`null`、非字串、空字串、含 NUL)要等整個轉換完才於 `fs.writeFileSync` 拋出與 `fpOut` 無關之 `TypeError`／`ENOENT`,缺圖等其他錯誤且先於此現身,肇因難辨;以分隔字元結尾之路徑(`x/`)於 Windows 過去寫出無結尾分隔字元之檔(實測).
 - 行為變更(需裁示,見 state):`fpOut` 給 `undefined`/`null`/空字串而由 `funProcFpOut` 回傳實際路徑者,過去可行,現被拒;下游自有套件(w-md2docx `src/cvMdTo.mjs:164`、`src/cvMdToDocx.mjs:142`)恆傳非空之絕對路徑,不受影響.
 - 盤點指令:`git grep --untracked -nE "chkPath|fpOut" -- src/WMd2html.mjs`;判準:`chkPath(fpOut` 恰 1 處,位於 `fsIsFile(fpIn)` 檢查之後、任何 `fs`／轉換呼叫之前;`fs.writeFileSync(fpOut` 之前無其他對 `fpOut` 之改寫(除 `funProcFpOut`).
 - 測試:`test/unit-inputGuard.test.mjs` 之 fpOut 組(無效值表含精確訊息、先於轉換〔缺圖時仍報 `fpOut`、`funProcFpOut` 不被呼叫〕、有效形態、`fpIn` 不存在與非字串之固定訊息不帶路徑).指令同上.
-- `fpIn` 之訊息(2026-12-14 主控複審時改):不存在(含非字串)一律 `Promise.reject('fpIn does not exist')`,不回顯路徑(dspec V20、K9;與 w-md2docx 之 `'fpInMd does not exist'` 同).盤點指令:`git grep -n "does not exist" -- src`;判準:`WMd2html.mjs` 恰 1 處且為固定字串,無 `${fpIn}`.
+- `fpIn` 之訊息(2026-12-14 主控複審時改):不存在(含非字串)一律 `Promise.reject(new Error('fpIn does not exist'))`,不回顯路徑(dspec V20、K9;與 w-md2docx 之 `'fpInMd does not exist'` 同).盤點指令:`git grep -n "does not exist" -- src`;判準:`WMd2html.mjs` 恰 1 處且為固定字串,無 `${fpIn}`.
+
+## R-REJECT-01 `WMd2html` 之 reject 一律為 `Error`
+
+- 規則(2026-12-28,md1740;dspec V16):`WMd2html` 只以 reject 表達失敗,其值一律為 `Error`,說明在 `message`;無效輸入與操作失敗同此.例外:`opt.funProcFpOut` 所拋或 reject 之值由使用端產生,原樣傳出,不包裝.`md2html` 亦以 `Error` reject.
+- why:過去 `fpIn` 不存在與 `fpOut` 無效為字串,`opt`、`imgFdLimit`、缺圖、base64 超限為 `Error`,呼叫端須兩種都處理.
+- 盤點指令:`git grep --untracked -nE "Promise\.reject\(|throw " -- src`;判準:每處皆為 `new Error(…)`(`src/WMd2html.mjs` 之 `Promise.reject(` 恰 2 處,皆在入口).
+- 測試:`test/unit-inputGuard.test.mjs`(各無效 `fpOut` 與 `fpIn` 皆斷言 `instanceof Error` 與訊息)、`test/unit-WMd2html-out.test.mjs`(`funProcFpOut` 之 reject 值原樣傳出).
+
+## R-FILELINK-01 輸入檔與圖片檔跟進符號連結
+
+- 規則(2026-12-28,md1740):判斷 `fpIn` 與本機圖是否存在,一律 `fsIsFile(fp, { followLink: true })`(以 stat 判定);指向不存在處或資料夾者為不存在.標題與相對路徑之基準為傳入之路徑,不改用指向之檔.`imgFdLimit` 之實體位置判定不變(R-IMGFD-01).
+- why:`fsIsFile` 預設以 lstat 判定,指向檔案之符號連結一律為 false;而 `imgFdLimit` 之檢查跟進連結放行,同一檔先放行後又判為不存在.
+- 站點全集與判準:
+
+| 站點 | 判準 |
+|---|---|
+| `WMd2html` 入口之 `fpIn` | 已套 `followLink` |
+| `fillImgs` 之缺圖檢查 | 已套 `followLink` |
+| `fillImgs` 轉碼前之 `fsIsFile(fp)`(無 `followLink`) | 刻意不套:用來認出符號連結,認出者改給 `fs.realpathSync(fp)`.w-image-proc 之 `proc` 以 lstat 判定而不收連結;該套件改為跟進後,此段可移除 |
+| `fs.statSync(…).size`、`fs.readFileSync(fpIn)` | 本即跟進連結 |
+
+- 盤點指令:`git grep --untracked -n "fsIsFile(" -- src`,應恰 3 處如上表.
+- 測試:`test/unit-fileLink.test.mjs`.Windows 一般帳號無權建立檔案連結,該檔先試建真的連結,建不出者以 `fs` 之替身代之(lstat 得連結本身,stat、realpath 與讀檔跟進);真的檔案連結未於 Windows 實測,可建立連結之環境執行同一測試檔即為實測.

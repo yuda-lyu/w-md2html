@@ -24,7 +24,7 @@ describe('unit-WMd2html-out 標題逸出與警告輸出', function() {
     })
 
     //轉換md並回傳輸出html; 檔名name可含Windows不允許之字元(<, >, ", |, :, *, ?):
-    //  先嘗試建真檔, 建不出(Windows)者另建一個安全檔名之檔, 並以 fs.lstatSync 與 fs.readFileSync 之替身只對該路徑改讀安全檔(轉換後還原)
+    //  先嘗試建真檔, 建不出(Windows)者另建一個安全檔名之檔, 並以 fs.lstatSync、fs.statSync 與 fs.readFileSync 之替身只對該路徑改讀安全檔(轉換後還原)
     let seq = 0
     let convName = async (name, opt = {}) => {
         seq++
@@ -41,9 +41,11 @@ describe('unit-WMd2html-out 標題逸出與警告輸出', function() {
             fs.writeFileSync(fpSafe, md, 'utf8')
         }
         let lstOri = fs.lstatSync
+        let stOri = fs.statSync
         let rdOri = fs.readFileSync
         if (!real) {
             fs.lstatSync = (p, ...a) => lstOri.call(fs, String(p) === fp ? fpSafe : p, ...a)
+            fs.statSync = (p, ...a) => stOri.call(fs, String(p) === fp ? fpSafe : p, ...a)
             fs.readFileSync = (p, ...a) => rdOri.call(fs, String(p) === fp ? fpSafe : p, ...a)
         }
         try {
@@ -51,6 +53,7 @@ describe('unit-WMd2html-out 標題逸出與警告輸出', function() {
         }
         finally {
             fs.lstatSync = lstOri
+            fs.statSync = stOri
             fs.readFileSync = rdOri
         }
         let h = fs.readFileSync(fpOut, 'utf8')
@@ -122,6 +125,78 @@ describe('unit-WMd2html-out 標題逸出與警告輸出', function() {
             assert.strict.equal(r.real, process.platform !== 'win32')
             assert.strict.equal(new JSDOM(r.h).window.document.title, 'p<q>"r')
             assert.strict.equal(/[<>"']/.test(rawTitle(r.h)), false, rawTitle(r.h))
+        })
+
+    })
+
+    //規格: opt.funProcFpOut可為sync或async, 回傳值一律await(Promise、thenable皆取其結果); 其reject之值原樣傳出, 不寫出任何檔
+    describe('funProcFpOut之回傳值', function() {
+
+        let runProc = async (name, mkRet) => {
+            let fd = path.join(fdBase, name)
+            fs.mkdirSync(fd, { recursive: true })
+            let fpIn = path.join(fd, 'in.md')
+            fs.writeFileSync(fpIn, '本文\n', 'utf8')
+            let alt = path.join(fd, 'alt.html')
+            let err = null
+            let ret = null
+            try {
+                ret = await WMd2html(fpIn, path.join(fd, 'out.html'), { funProcFpOut: () => mkRet(alt) })
+            }
+            catch (e) {
+                err = e
+            }
+            return { ret, err, files: fs.readdirSync(fd).sort() }
+        }
+
+        for (let [name, mkRet] of [
+            ['字串', (fp) => fp],
+            ['Promise', (fp) => Promise.resolve(fp)],
+            ['自設Symbol.toStringTag之Promise', (fp) => Object.defineProperty(Promise.resolve(fp), Symbol.toStringTag, { value: 'NotAPromise' })],
+            ['thenable', (fp) => ({
+                then(res) {
+                    res(fp)
+                }
+            })],
+        ]) {
+            it(`回傳${name}: 寫至其路徑`, async function() {
+                let r = await runProc(`proc-${name}`, mkRet)
+                assert.strict.equal(r.err, null)
+                assert.strict.equal(r.ret, 'ok')
+                assert.strict.deepEqual(r.files, ['alt.html', 'in.md'])
+            })
+        }
+
+        it('回傳之Promise或thenable為reject者, 其值原樣傳出, 不寫檔', async function() {
+            let e0 = new Error('proc failed')
+            let rej = () => Object.defineProperty(Promise.reject(e0), Symbol.toStringTag, { value: 'NotAPromise' })
+            let r1 = await runProc('proc-rej1', rej)
+            assert.strict.ok(r1.err === e0)
+            assert.strict.deepEqual(r1.files, ['in.md'])
+            let r2 = await runProc('proc-rej2', () => ({
+                then(res, reject) {
+                    reject('x')
+                }
+            }))
+            assert.strict.equal(r2.err, 'x')
+            assert.strict.deepEqual(r2.files, ['in.md'])
+        })
+
+        //規格: 傳入{ fpOut, pretitle }, 分別為原始輸出檔位置與md內pretitle區之文字; 恰呼叫一次
+        it('傳入原始輸出檔位置與pretitle', async function() {
+            let fd = path.join(fdBase, 'proc-args')
+            fs.mkdirSync(fd, { recursive: true })
+            let fpIn = path.join(fd, 'in.md')
+            let fpOut = path.join(fd, 'out.html')
+            fs.writeFileSync(fpIn, '<!-- pretitle -->\n 前置標題 \n\n本文\n', 'utf8')
+            let args = []
+            await WMd2html(fpIn, fpOut, {
+                funProcFpOut: (...a) => {
+                    args.push(a)
+                    return fpOut
+                }
+            })
+            assert.strict.deepEqual(args, [[{ fpOut, pretitle: '前置標題' }]])
         })
 
     })

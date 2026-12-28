@@ -292,6 +292,76 @@ describe('unit-optReader opt之讀取(只讀自有屬性、不讀原型鏈)', fu
             assert.strict.equal(r2.h.includes(`font-family: 'Foo';`), true)
         })
 
+        //規格(dspec V11): 各鍵於呼叫當下讀取一次, 其後改寫opt或其內之陣列不影響本次轉換; debug與funLog晚於其餘各鍵
+        it('呼叫後改寫opt不影響該次轉換: 樣式鍵、fontFamilies之項目、funLog與其餘各鍵', async function() {
+            let job = path.join(fdBase, 'snap')
+            fs.rmSync(job, { recursive: true, force: true })
+            fs.mkdirSync(job, { recursive: true })
+            fs.writeFileSync(path.join(job, 'in.md'), '# t\n\n本文{甲}\n\n[a](https://example.invalid/x)\n', 'utf8')
+            let fpOut = path.join(job, 'out.html')
+            let calls = []
+            let fontFamilies = ['Foo']
+            let opt = { fontSizeH1: '31pt', fontFamilies, linkBlank: false, funLog: () => calls.push('before') }
+            let pm = WMd2html(path.join(job, 'in.md'), fpOut, opt)
+            opt.fontSizeH1 = '32pt'
+            opt.fontSizeH2 = '33pt'
+            opt.linkBlank = true
+            opt.funLog = () => calls.push('after')
+            opt.funProcFpOut = () => path.join(job, 'alt.html')
+            fontFamilies[0] = 'Bar'
+            await pm
+            let h = fs.readFileSync(fpOut, 'utf8')
+            assert.strict.equal(h.includes('font-size: 31pt;'), true)
+            assert.strict.equal(/3[23]pt/.test(h), false)
+            assert.strict.equal(h.includes(`font-family: 'Foo';`), true)
+            assert.strict.equal(h.includes('Bar'), false)
+            assert.strict.equal(h.includes('target="_blank"'), false)
+            assert.strict.deepEqual(calls, ['before'])
+            assert.strict.deepEqual(fs.readdirSync(job).sort(), ['in.md', 'out.html'])
+        })
+
+        it('各鍵於呼叫當下即全部讀取, 各一次; imgFdLimit最先, debug與funLog最後', async function() {
+            let job = path.join(fdBase, 'order')
+            fs.rmSync(job, { recursive: true, force: true })
+            fs.mkdirSync(job, { recursive: true })
+            fs.writeFileSync(path.join(job, 'in.md'), '# t\n', 'utf8')
+            let keys = ['funLog', 'debug', 'imgFdLimit', 'linkBlank', 'tableHorizontalAlignmentCenter', 'htmlTemp', 'imgConvertToBase64', 'funProcFpOut',
+                'tableBorderColor', 'fontFamilies', 'fontSizeUnit', 'fontSizeScale',
+                'fontSizeDef', 'fontSizeH1', 'fontSizeH2', 'fontSizeH3', 'fontSizeH4', 'fontSizeH5', 'fontSizeH6', 'fontSizeP', 'fontSizeTab', 'fontSizeCode',
+                'textAlignH1', 'textAlignH2', 'textAlignH3', 'textAlignH4', 'textAlignH5', 'textAlignH6', 'imgWidthMax']
+            let reads = []
+            let opt = {}
+            for (let key of keys) {
+                Object.defineProperty(opt, key, {
+                    get() {
+                        reads.push(key)
+                        return undefined
+                    },
+                    enumerable: true,
+                    configurable: true
+                })
+            }
+            let pm = WMd2html(path.join(job, 'in.md'), path.join(job, 'out.html'), opt)
+            let sync = reads.slice()
+            await pm
+            assert.strict.deepEqual(sync.slice().sort(), keys.slice().sort())
+            assert.strict.deepEqual(reads, sync)
+            assert.strict.equal(sync[0], 'imgFdLimit')
+            assert.strict.deepEqual(sync.slice(-2), ['debug', 'funLog'])
+        })
+
+        it('fontFamilies之項目讀取拋錯者視為不合格式, 取預設', async function() {
+            let base = await runW('base', {})
+            let v = ['Foo']
+            Object.defineProperty(v, 0, {
+                get() {
+                    throw new Error('x')
+                },
+                enumerable: true
+            })
+            assert.strict.deepEqual(await runW('ffthr', { fontFamilies: v }), base)
+        })
+
         it('全部樣式鍵與debug、funLog經轉檔路徑皆到達md2html(各給一個非預設值, 輸出皆與未給不同)', async function() {
             let base = await runW('base', {})
             let sizeKeys = ['fontSizeDef', 'fontSizeH1', 'fontSizeH2', 'fontSizeH3', 'fontSizeH4', 'fontSizeH5', 'fontSizeH6', 'fontSizeP', 'fontSizeTab', 'fontSizeCode']
