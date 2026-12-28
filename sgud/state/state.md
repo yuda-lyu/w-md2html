@@ -4,6 +4,7 @@
 
 ## 版本與驗證
 
+- 依賴升版(2026-12-28, 晚於 1.1.92): dompurify 3.5.1 → 3.5.2(強化與整理, 無破壞性變更). `npm test` 636 passing、1 pending(pending 同前), 以 wsemi 1.9.129、w-package-tools 1.1.45 執行.
 - 依賴升版(2026-12-23,未發布):**highlight.js 11.12.0 → 11.13.0**(修多種語法之 ReDoS);輸出差異只有 bash 命令列參數新增 `hljs-attr` 上色,文字不變,`test/reportTrue.html` 隨之更新一行.`npm test` 636 passing、1 pending.
 - 套件版本:`package.json` 現為 1.1.82(1.1.80 含 `imgFdLimit`、屬性值逸出、樣式選項 21 鍵格式檢查;1.1.81 含 2026-12-12 修正輪:數字字級、`<title>` 逸出、`fontFamilies` 引號、選項只讀自有屬性、警告通道;1.1.82 為升相依).**2026-12-14 修正輪(排程第 1035、1090 f、374、1146 項)之變更尚未提交與發布,版號不動**(開頭 BOM、`fpOut` 入口檢查、`fontSizeScale` 溢位界、`imgFdLimit` 改 `rd.strictPath`、未標記表格內 `code` 字級、README `data-merge-v` 措辭;README〈Behavior changes after 1.1.82〉已寫).下列各筆舊紀錄所稱之 1.1.21 為當時版號(當時查得:1.1.12 起之本機圖片引用等變更已含於其中).發布由使用者/主控處理.
 - 最近一次驗證:2026-12-14(修正輪 mh1035:輸入開頭 BOM、`fpOut` 入口檢查、`fontSizeScale` 溢位界、`imgFdLimit` 改 `rd.strictPath`、未標記表格內 `code` 字級;R-BOM-01、R-FPOUT-01、R-FONTSCALE-01、R-IMGFD-01 ②、R-TABLE-02) `npm test` 635 passing、1 pending、0 failing,連跑三次(平行 2 次、`--no-parallel` 1 次)相同(基準 578/1/0;pending 同前,為 `unit-imgPath` 路徑含 `"` 之案);新增與修改之五測試檔(`unit-inputGuard` 31、`unit-cellCodeFont` 15、`unit-styleOptNum` 49、`unit-imgFdLimit` 184、`md2html.test` 55)共 334 案,於修前 src 之鏡像配本輪測試為 37 敗、294 過(331 案時,之後補 3 案);與修前輸出對拍(L3)41 案中 24 案逐位相同、17 案為預期差異、0 案非預期(輸出樹雜湊,工具以多寫/少寫/改數字三變異自驗);真 Word 16 轉 docx(經 w-html2docx):手寫字級儲存格內之 code 修前 11pt、修後 8pt/14pt,自帶 6pt 保留,無字級之儲存格不變;`eslint`(明列 7 檔)0;官方機械變異(`mutcheck`,改動行 124 項)殺 122、存活 2 判等價(M086、M113)、逾時 0;手動變異 20 項首跑殺 19、存活 1(非字串之 BOM 守衛)補 1 案後全殺.
