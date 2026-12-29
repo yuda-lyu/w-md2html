@@ -1,6 +1,7 @@
 import each from 'lodash-es/each.js'
 import map from 'lodash-es/map.js'
 import join from 'lodash-es/join.js'
+import trim from 'lodash-es/trim.js'
 import isestr from 'wsemi/src/isestr.mjs'
 import isnum from 'wsemi/src/isnum.mjs'
 import isbol from 'wsemi/src/isbol.mjs'
@@ -38,6 +39,9 @@ let reFontName = /^(?:[\p{L}\p{M}\p{N}\p{Zs}\t_,-]|'[\p{L}\p{M}\p{N}\p{Zs}\t_,-]
 
 //只收原始字串(包裝物件與帶toString之物件不收, 使檢測之值即寫入之值)
 let isStrOf = (re) => (v) => typeof v === 'string' && re.test(v)
+
+//尺寸字串(可帶單位與!important): 合於格式, 且數值部分為有限數('1e400px'不收); 關鍵字無數值部分. 寫入尺寸之各鍵(字型大小十鍵與imgWidthMax)共用
+let isSizeOf = (re) => (v) => isStrOf(re)(v) && parseFloat(v) !== Infinity
 
 //字型大小各鍵之基準值: 預設為 基準*fontSizeScale+fontSizeUnit (R-FONTSCALE-01)
 //  fontSizeScale須使最大之基準乘之仍為有限數, 則全部預設之積皆為有限數(不寫出Infinity); 基準只在此定義, 倍率之檢測與各鍵之預設共用
@@ -89,7 +93,7 @@ let getColMap = (tab) => {
     let kpCol = new Map()
     let hasSpan = false
     let nCol = 0
-    let occ = [] //occ[列][欄]為該格是否已被佔用
+    let occ = [] //occ[欄]為佔住該欄最久之cell: until為佔至區段內第幾列之前, end為其右緣之下一欄; 不逐列記錄, 用量不隨跨列數放大
     let r = 0 //列於區段內之序
     let secPrev = null
     each(tab.rows, (tr) => {
@@ -100,11 +104,10 @@ let getColMap = (tab) => {
             r = 0
         }
         let nLeft = sec.rows.length - r //含本列, 區段內剩餘列數
-        occ[r] = occ[r] || []
         let c = 0
         each(tr.cells, (cell) => {
-            while (occ[r][c]) {
-                c++
+            while (occ[c] && occ[c].until > r) {
+                c = occ[c].end
             }
             kpCol.set(cell, c)
             let rs = cell.rowSpan === 0 ? nLeft : Math.min(Math.max(cell.rowSpan, 1), nLeft)
@@ -113,10 +116,10 @@ let getColMap = (tab) => {
                 hasSpan = true
             }
             nCol = Math.max(nCol, c + cs)
-            for (let i = 0; i < rs; i++) {
-                occ[r + i] = occ[r + i] || []
-                for (let j = 0; j < cs; j++) {
-                    occ[r + i][c + j] = true //含本列, 下一格由上方while跳過已佔用者
+            let o = { until: r + rs, end: c + cs }
+            for (let j = c; j < o.end; j++) {
+                if (!occ[j] || occ[j].until < o.until) {
+                    occ[j] = o //含本列, 下一格由上方while跳過已佔用者
                 }
             }
         })
@@ -125,47 +128,126 @@ let getColMap = (tab) => {
     return { kpCol, hasSpan, nCol }
 }
 
+//getNthCells, 取得表格各欄之th與td供逐欄樣式使用, 鍵為'標籤名-欄索引', 整表只走訪一次
+//  表內有rowspan/colspan時依邏輯欄(kpCol, 計入上方rowspan與左方colspan所佔之格, 跨欄之格只屬起始欄), 否則為各列第n個同標籤(th/td)之cell(與過去相同, 混用th/td之列照舊)
+//  why 邏輯欄: 以「該列第n個」定位時, 遇rowspan之表(下方列少了左側cell)會錯欄
+let getNthCells = (tab, kpCol, hasSpan) => {
+    let kp = new Map()
+    let add = (cell, idx) => {
+        let k = `${cell.tagName}-${idx}`
+        if (!kp.has(k)) {
+            kp.set(k, [])
+        }
+        kp.get(k).push(cell)
+    }
+    if (hasSpan) {
+        kpCol.forEach((idx, cell) => add(cell, idx))
+        return kp
+    }
+    each(tab.querySelectorAll('tr'), (tr) => {
+        let n = { TH: 0, TD: 0 }
+        each(tr.children, (cell) => {
+            if (n[cell.tagName] !== undefined) {
+                add(cell, n[cell.tagName])
+                n[cell.tagName]++
+            }
+        })
+    })
+    return kp
+}
+
 //parseCols, 解析欄索引清單(0起算, 逗號分隔, 各項去頭尾空白後須為非負整數), 依出現順序去重, 無效之項略過
 let parseCols = (t) => {
-    let cols = []
+    let cols = new Set()
     each(t.split(','), (s) => {
         s = s.trim()
         if (!/^\d+$/.test(s)) {
             return
         }
         let n = parseInt(s, 10)
-        if (Number.isSafeInteger(n) && cols.indexOf(n) < 0) {
-            cols.push(n)
+        if (Number.isSafeInteger(n)) {
+            cols.add(n)
         }
     })
-    return cols
+    return Array.from(cols)
 }
 
-//pickProps, 自style字串取指定屬性(依keys之順序輸出), 回傳'k:v;k:v;', 值去除!important, 其餘照原樣
-//  同名宣告之取捨同CSS: 值為空(含只有!important)者無效而略過; 帶!important者不被其後未帶者覆寫, 其餘取最後者
+//CSS之語彙單位(供getDecls逐一取出, 各分支之首字元互斥或依序先中, 為線性掃描): 註解(未閉合者至結尾), 字串(群組1為引號, 2為結尾引號), 無引號之url(…)(群組3, 4為結尾括號), 跳脫, 識別字或函數名(含其左括號), 其餘單一字元
+let reCssToken = /\/\*[\s\S]*?(?:\*\/|$)|(["'])(?:(?!\1)[^\\\n\f\r]|\\[\s\S])*(\1)?|(url\()[\t\n\f\r ]*(?=[^\t\n\f\r "'])(?:[^)\\]|\\[\s\S])*(\))?|\\[\s\S]|[-\w\u0080-\uffff]+\(?|[\s\S]/gi
+let kpBracket = { '(': ')', '[': ']', '{': '}' }
+
+//getDecls, 依CSS語法將style字串拆為各宣告之文字: 字串, 括號與url()內之;不分段, 註解換為一個空格(註解分隔前後之文字, 不可直接刪除)
+//  不完整之宣告不影響寫入處其後之宣告: 尾端未閉合之括號補上(CSS於結尾視為已閉合); 含未閉合之字串或url(), 或反斜線後為空白或結尾者, 於font-size等必為無效值, 該宣告捨棄
+let getDecls = (st) => {
+    let decls = []
+    let cur = ''
+    let ends = [] //尚未閉合之括號所待之右括號
+    let bad = false
+    let push = () => {
+        if (!bad) {
+            decls.push(cur + ends.reverse().join(''))
+        }
+        cur = ''
+        ends = []
+        bad = false
+    }
+    for (let [t, q, qEnd, url, urlEnd] of st.matchAll(reCssToken)) {
+        if (t.startsWith('/*')) {
+            cur += ' '
+            continue
+        }
+        if (t === ';' && ends.length === 0) {
+            push()
+            continue
+        }
+        cur += t
+        if ((q && !qEnd) || (url && !urlEnd) || /^\\[\t\n\f\r ]?$/.test(t)) {
+            bad = true
+        }
+        else if (!q && !url && t[0] !== '\\') {
+            let end = kpBracket[t[t.length - 1]]
+            if (end) {
+                ends.push(end)
+            }
+            else if (t === ends[ends.length - 1]) {
+                ends.pop()
+            }
+        }
+    }
+    push()
+    return decls
+}
+
+//trimCss, 去頭尾之CSS空白(不含U+00A0等, 其於CSS屬識別字)
+let trimCss = (s) => trim(s, '\t\n\f\r ')
+
+//pickProps, 自style字串取指定屬性(依keys之順序輸出), 回傳'k:v;k:v;', 值去除!important, 其餘照原樣(註解已由getDecls換為空格)
+//  同名宣告之取捨同CSS: 值為空(含只有!important)或!不在尾端之!important者無效而略過; 帶!important者不被其後未帶者覆寫, 其餘取最後者
 //  why 去除!important: CSS繼承只取生效之值, 優先度不隨之傳遞; 帶著寫入code會蓋過其自帶之style與data-style-code
-let reImportant = /!\s*important$/i
+let reImportant = /![\t\n\f\r ]*important$/i
 let pickProps = (st, keys) => {
     let kp = {}
-    each(st.split(';'), (s) => {
+    each(getDecls(st), (s) => {
         let i = s.indexOf(':')
         if (i < 0) {
             return
         }
-        let k = s.slice(0, i).trim().toLowerCase()
-        let v = s.slice(i + 1).trim()
-        if (keys.indexOf(k) < 0 || v.replace(reImportant, '') === '') {
+        let k = trimCss(s.slice(0, i)).toLowerCase()
+        let v = trimCss(s.slice(i + 1))
+        let value = trimCss(v.replace(reImportant, ''))
+        let important = value !== v
+        if (keys.indexOf(k) < 0 || value === '' || value.includes('!')) {
             return
         }
-        if (kp[k] !== undefined && reImportant.test(kp[k]) && !reImportant.test(v)) {
+        if (kp[k] !== undefined && kp[k].important && !important) {
             return
         }
-        kp[k] = v
+        kp[k] = { value, important }
     })
     let t = ''
     each(keys, (k) => {
         if (kp[k] !== undefined) {
-            t += `${k}:${kp[k].replace(reImportant, '').trim()};`
+            t += `${k}:${kp[k].value};`
         }
     })
     return t
@@ -189,8 +271,9 @@ let sameCell = (a, b) => {
 //mergeCellsH, 左右合併(data-merge-h): 同一列內指定欄之間邏輯欄相鄰且相同之cell合併為一格(colspan), 刪除右側之格, 保留最左格之內容與樣式
 //  適用thead/tbody/tfoot之各列; 相鄰以邏輯欄連續判定, 被上方rowspan佔住之欄不算相鄰
 let mergeCellsH = (tab, kpCol, cols) => {
+    let kp = new Set(cols)
     each(tab.rows, (tr) => {
-        let cells = Array.from(tr.cells).filter((cell) => cols.indexOf(kpCol.get(cell)) >= 0 && canMerge(cell))
+        let cells = Array.from(tr.cells).filter((cell) => kp.has(kpCol.get(cell)) && canMerge(cell))
         let s = 0
         for (let i = 1; i <= cells.length; i++) {
             let same = i < cells.length && kpCol.get(cells[i]) === kpCol.get(cells[i - 1]) + 1 && sameCell(cells[s], cells[i])
@@ -213,15 +296,8 @@ let mergeCellsH = (tab, kpCol, cols) => {
 let mergeCellsV = (tab, kpCol, cols, keep, doc) => {
     each(tab.tBodies, (tb) => {
         let rows = Array.from(tb.rows)
-        let cellAt = (row, c) => {
-            let hit = null
-            each(row.cells, (v) => {
-                if (kpCol.get(v) === c) {
-                    hit = v
-                }
-            })
-            return hit
-        }
+        let kpCells = rows.map((row) => new Map(Array.from(row.cells, (cell) => [kpCol.get(cell), cell]))) //各列之邏輯欄對應cell; 被合併移除之cell其欄已處理完, 不再取用
+        let cellAt = (i, c) => kpCells[i].get(c) || null
         let keys = rows.map(() => '') //各列所屬之上層區塊鍵
         let blocksTop = null
         each(cols, (c) => {
@@ -229,7 +305,7 @@ let mergeCellsV = (tab, kpCol, cols, keep, doc) => {
             let blocks = []
             let s = 0
             for (let i = 1; i <= rows.length; i++) {
-                let same = i < rows.length && keys[i] === keys[s] && sameCell(cellAt(rows[s], c), cellAt(rows[i], c))
+                let same = i < rows.length && keys[i] === keys[s] && sameCell(cellAt(s, c), cellAt(i, c))
                 if (!same) {
 
                     //區塊[s, i-1]
@@ -238,9 +314,9 @@ let mergeCellsV = (tab, kpCol, cols, keep, doc) => {
                         keysNew[k] = `${keys[s]}|${s}`
                     }
                     if (i - 1 > s) {
-                        cellAt(rows[s], c).setAttribute('rowspan', String(i - s))
+                        cellAt(s, c).setAttribute('rowspan', String(i - s))
                         for (let k = s + 1; k < i; k++) {
-                            cellAt(rows[k], c).remove()
+                            cellAt(k, c).remove()
                         }
                     }
                     s = i
@@ -289,7 +365,7 @@ let mergeCellsV = (tab, kpCol, cols, keep, doc) => {
  * @param {string[]} [opt.fontFamilies=['Microsoft JhengHei','Avenir','Helvetica','Arial','sans-serif']] 輸入內文字型優先順序列表。格式：非空陣列，各項為只含Unicode字母數字、空白(tab與Unicode空白分隔字元，不含換行)、'-'、'_'、','與成對之單或雙引號之字串；任一項不合則整個列表改用預設。寫入時不含引號之項目外包單引號，整項即完整引號字串(或以逗號分隔之多個完整引號字串與不含引號之名稱)之項目(如"'Times New Roman'")照原樣不再重複包引號，引號只包住項內一部分者(如'Arial "Foo"')仍外包單引號
  * @param {String} [opt.fontSizeUnit='pt'] 輸入字型大小單位字串，可使用例如'pt'、'px'等，預設'pt'。格式：CSS長度單位(px、pt、pc、in、cm、mm、q、em、rem、ex、ch、cap、ic、lh、vw與vh類、cq類)或%
  * @param {Number} [opt.fontSizeScale=1] 輸入字型大小縮放倍率數字，預設1。格式：大於等於0之有限數字或數字字串，且與最大基數20之積須為有限數(約Number.MAX_VALUE/20以下，超過者視為不合格式而改用預設，不輸出Infinity)
- * @param {Number|String} [opt.fontSizeDef] 輸入內文字型大小數字或字串，例如12或'14px'，預設為12*fontSizeScale+fontSizeUnit。格式：有效有限正數n(寫入n*fontSizeScale+fontSizeUnit，同預設之算式，與fontSizeScale之積須為有限數；包裝物件、bigint不收)；字串型之數字或數字加單位(單位限fontSizeUnit格式所列者，照用不乘倍率)，或CSS字型大小關鍵字(如'small'、'x-large'、'smaller'、'inherit')
+ * @param {Number|String} [opt.fontSizeDef] 輸入內文字型大小數字或字串，例如12或'14px'，預設為12*fontSizeScale+fontSizeUnit。格式：有效有限正數n(寫入n*fontSizeScale+fontSizeUnit，同預設之算式，與fontSizeScale之積須為有限數；包裝物件、bigint不收)；字串型之數字或數字加單位(數值須為有限數，單位限fontSizeUnit格式所列者，照用不乘倍率)，或CSS字型大小關鍵字(如'small'、'x-large'、'smaller'、'inherit')
  * @param {Number|String} [opt.fontSizeH1] 輸入h1字型大小數字或字串，預設為20*fontSizeScale+fontSizeUnit，格式同fontSizeDef
  * @param {Number|String} [opt.fontSizeH2] 輸入h2字型大小數字或字串，預設為16*fontSizeScale+fontSizeUnit，格式同fontSizeDef
  * @param {Number|String} [opt.fontSizeH3] 輸入h3字型大小數字或字串，預設為14*fontSizeScale+fontSizeUnit，格式同fontSizeDef
@@ -305,7 +381,7 @@ let mergeCellsV = (tab, kpCol, cols, keep, doc) => {
  * @param {String} [opt.textAlignH4='left'] 輸入h4對齊方式，預設'left'，格式同textAlignH1
  * @param {String} [opt.textAlignH5='left'] 輸入h5對齊方式，預設'left'，格式同textAlignH1
  * @param {String} [opt.textAlignH6='left'] 輸入h6對齊方式，預設'left'，格式同textAlignH1
- * @param {Number|String} [opt.imgWidthMax=null] 輸入圖片樣式給予最大寬度，可輸入數字500單位為px，或是字串例如'100%'，預設null。格式：大於等於0之有限數字或數字字串(單位px；數值-0同0，帶負號之字串不收)；數字加單位之字串(單位限fontSizeUnit格式所列者)；或none、max-content、min-content、fit-content、stretch、inherit、initial、unset、revert、revert-layer
+ * @param {Number|String} [opt.imgWidthMax=null] 輸入圖片樣式給予最大寬度，可輸入數字500單位為px，或是字串例如'100%'，預設null。格式：大於等於0之有限數字或數字字串(單位px；數值-0同0，帶負號之字串不收)；數字加單位之字串(數值須為有限數，單位限fontSizeUnit格式所列者)；或none、max-content、min-content、fit-content、stretch、inherit、initial、unset、revert、revert-layer
  * @param {Boolean} [opt.debug=false] 輸入是否輸出警告布林值，須恰為true才生效，預設false。上列樣式類選項給了而不合格式、linkBlank、tableHorizontalAlignmentCenter、funWalkTokens、mergeStyle給了而非預期型別、或該鍵之讀取拋錯(存取器拋錯)時，警告其鍵名與預設值(不含傳入之值)，同一行程相同之警告只輸出一次
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，僅debug為true時使用，未給則用console.warn，預設null
  * @param {Function} [opt.funWalkTokens=null] 輸入marked轉換時的walkTokens函數，可執行進階處理，預設null
@@ -412,7 +488,7 @@ async function md2html(md, opt = {}) {
     let isSizeNum = (v) => typeof v === 'number' && Number.isFinite(v) && v > 0 && Number.isFinite(v * fontSizeScale)
     let getFontSize = (key) => {
         let n = FONT_SIZE_BASES[key]
-        let v = rd(key, n * fontSizeScale + fontSizeUnit, (x) => isSizeNum(x) || isStrOf(reSize)(x), 'a positive finite number, a string of a number with an optional CSS unit, or a CSS font-size keyword', `${n}*fontSizeScale+fontSizeUnit`)
+        let v = rd(key, n * fontSizeScale + fontSizeUnit, (x) => isSizeNum(x) || isSizeOf(reSize)(x), 'a positive finite number, a string of a number with an optional CSS unit, or a CSS font-size keyword', `${n}*fontSizeScale+fontSizeUnit`)
         return typeof v === 'number' ? v * fontSizeScale + fontSizeUnit : v
     }
     let fontSizeDef = getFontSize('fontSizeDef')
@@ -438,7 +514,7 @@ async function md2html(md, opt = {}) {
     let textAlignH6 = getTextAlign('textAlignH6')
 
     //imgWidthMax, 數字(含數字字串)之單位為px, 數值須有限; 帶負號之字串不收, 數值-0轉為字串'0'故同0
-    let isImgWidth = (v) => (isnum(v) ? reNum.test(String(v).trim()) && Number.isFinite(Number(v)) : isStrOf(reImgWidth)(v))
+    let isImgWidth = (v) => (isnum(v) ? reNum.test(String(v).trim()) && Number.isFinite(Number(v)) : isSizeOf(reImgWidth)(v))
     let imgWidthMax = rd('imgWidthMax', '', isImgWidth, 'a non-negative number (px) or a CSS size', 'no max-width')
     if (isnum(imgWidthMax)) {
         imgWidthMax = `${String(imgWidthMax).trim()}px`
@@ -835,9 +911,9 @@ async function md2html(md, opt = {}) {
 
             //逐欄樣式: data-style-th-{n} / data-style-td-{n}, n為0起算之欄索引(4欄則n=0~3)
             //  語意為「第n欄」非「整表第n個cell」, 使該欄各列皆生效(如white-space:nowrap讓整欄不換行)
-            //  定位: 表內有rowspan/colspan時依邏輯欄(kpCol, 計入上方rowspan與左方colspan所佔之格, 跨欄之格只在起始欄套用), 否則逐列取該列第n個同標籤(th/td)之cell(與過去相同, 混用th/td之列照舊)
-            //  why 邏輯欄: 以「該列第n個」定位時, 遇rowspan之表(下方列少了左側cell)會錯欄
+            //  定位見getNthCells, 有逐欄樣式時才建立
             //  置於全域data-style-th/td之後, 使逐欄可於全域基礎上追加或覆寫(CSS後宣告優先)
+            let kpNth = null
             each(el.attributes, (attr) => {
                 let ms = attr.name.match(/^data-style-(th|td)-(\d+)$/) //屬性名經HTML解析已小寫化
                 if (!ms) {
@@ -847,29 +923,9 @@ async function md2html(md, opt = {}) {
                 if (add === '') {
                     return
                 }
-                let tag = ms[1].toUpperCase()
-                let idx = cdbl(ms[2])
-                if (hasSpan) {
-                    each(tab.rows, (tr) => {
-                        each(tr.cells, (cell) => {
-                            if (cell.tagName === tag && kpCol.get(cell) === idx) {
-                                addStyle(cell, add)
-                            }
-                        })
-                    })
-                    return
-                }
-                each(tab.querySelectorAll('tr'), (tr) => {
-                    let cells = []
-                    each(tr.children, (c) => {
-                        if (c.tagName === tag) {
-                            cells.push(c)
-                        }
-                    })
-                    let cell = cells[idx]
-                    if (cell) {
-                        addStyle(cell, add)
-                    }
+                kpNth = kpNth || getNthCells(tab, kpCol, hasSpan)
+                each(kpNth.get(`${ms[1].toUpperCase()}-${cdbl(ms[2])}`), (cell) => {
+                    addStyle(cell, add)
                 })
             })
 

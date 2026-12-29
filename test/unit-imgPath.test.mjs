@@ -4,6 +4,7 @@ import path from 'path'
 import crypto from 'crypto'
 import sharp from 'sharp'
 import { JSDOM } from 'jsdom'
+import genID from 'wsemi/src/genID.mjs'
 import wi from 'w-image-proc/src/WImageProc.mjs'
 import WMd2html from '../src/WMd2html.mjs'
 
@@ -76,6 +77,143 @@ describe('unit-imgPath 圖片引用之處理(路徑模式, 缺圖, base64總量�
 
     after(function() {
         fs.rmSync(fdBase, { recursive: true, force: true })
+    })
+
+    //規格(README Breaking changes after 1.1.94): 圖片引用內之{title}先取代為來源檔名(不含副檔名, 不逸出)才解析路徑; 是否為本機圖以所寫之引用判定
+    describe('圖片引用內之{title}', function() {
+
+        //以檔名stem.md轉換, files為案資料夾下之圖
+        let convAs = async (name, stem, md, files, opt = {}) => {
+            let fd = path.join(fdBase, name)
+            fs.rmSync(fd, { recursive: true, force: true })
+            fs.mkdirSync(fd, { recursive: true })
+            files.forEach((rel) => put(fd, rel))
+            let fpIn = path.join(fd, `${stem}.md`)
+            let fpOut = path.join(fd, 'out.html')
+            fs.writeFileSync(fpIn, md, 'utf8')
+            await WMd2html(fpIn, fpOut, { imgConvertToBase64: false, ...opt })
+            return { fd, html: fs.readFileSync(fpOut, 'utf8') }
+        }
+
+        it('md語法圖與原始<img>(各引號形態): 取用與來源檔同名之圖', async function() {
+            let md = '![a]({title}.png)\n\n![b](<{title}/b.png>)\n\n<img src="{title}.png"><img src=\'{title}.png\'><img src={title}.png>'
+            for (let stem of ['report', 'A&B \'圖 1', '#1 甲', '$&$\'']) {
+                let r = await convAs('title-same', stem, md, [`${stem}.png`, `${stem}/b.png`])
+                let fp = path.join(r.fd, `${stem}.png`)
+                assert.strict.deepEqual(srcs(r.html), [fp, path.join(r.fd, stem, 'b.png'), fp, fp, fp], stem)
+            }
+        })
+
+        it('imgConvertToBase64=true: 內嵌該圖', async function() {
+            let r = await convAs('title-b64', 'report', '![a]({title}.png)\n\n<img src="{title}.png">', ['report.png'], { imgConvertToBase64: true })
+            let b64 = await wi.base64(path.join(r.fd, 'report.png'), 'png')
+            assert.strict.deepEqual(srcs(r.html), [b64, b64])
+        })
+
+        it('缺圖之訊息為取代後之路徑', async function() {
+            let msg = null
+            try {
+                await convAs('title-none', 'report', '![a](pics/{title}.png)', [])
+            }
+            catch (err) {
+                msg = err.message
+            }
+            assert.strict.equal(msg, `1 image file(s) do not exist:\n${path.join(fdBase, 'title-none', 'pics', 'report.png')}`)
+        })
+
+        it('所寫路徑含{title}字面之圖檔不取用, 一律以取代後之路徑為準; 只取代一次', async function() {
+            let r = await convAs('title-literal', 'a', '![a](x{title}.png)', ['x{title}.png', 'xa.png'])
+            assert.strict.deepEqual(srcs(r.html), [path.join(r.fd, 'xa.png')])
+            r = await convAs('title-once', '{title}{title}', '![a](<{title}.png>)', ['{title}{title}.png'])
+            assert.strict.deepEqual(srcs(r.html), [path.join(r.fd, '{title}{title}.png')])
+        })
+
+        it('非本機圖之src與srcset: 同其餘內容, 取代為逸出後之檔名', async function() {
+            let r = await convAs('title-url', 'a\'b', '![a](https://example.com/{title}.png)\n\n<img src="https://example.com/{title}.png" srcset="{title}.png 2x">', [])
+            assert.strict.deepEqual(srcs(r.html), ['https://example.com/a\'b.png', 'https://example.com/a\'b.png'])
+            assert.strict.deepEqual(attrsOf(r.html, 'srcset'), [null, 'a\'b.png 2x'])
+        })
+
+    })
+
+    //規格(README Breaking changes after 1.1.94): 內部佔位符不出現於輸出, 亦不改變md、模板與標題內同形之文字
+    describe('內部佔位符', function() {
+
+        //以檔名stem.md轉換, 案資料夾內有a.png; 回傳{fd, html}
+        let convAs = async (name, stem, md, opt = {}) => {
+            let fd = path.join(fdBase, name)
+            fs.rmSync(fd, { recursive: true, force: true })
+            put(fd, 'a.png')
+            let fpIn = path.join(fd, `${stem}.md`)
+            let fpOut = path.join(fd, 'out.html')
+            fs.writeFileSync(fpIn, md, 'utf8')
+            await WMd2html(fpIn, fpOut, { imgConvertToBase64: false, ...opt })
+            return { fd, html: fs.readFileSync(fpOut, 'utf8') }
+        }
+
+        it('取代{title}或解碼字元參照後始成為圖片佔位字樣之文字: 原樣輸出', async function() {
+            let htmlTemp = '<html><body><img src="wmd2html{title}0">{html}</body></html>'
+            for (let [md, want] of [
+                ['<image src="&#119;md2htmlimg0">\n\n<p>src="wmd2html{title}0"</p>', []],
+                ['<image src="&#119;md2htmlimg0">\n\n<p>src="wmd2html{title}0"</p>\n\n![a](a.png)', ['a.png']],
+            ]) {
+                let r = await convAs('ph-late', 'img', md, { htmlTemp })
+                assert.strict.deepEqual(srcs(r.html), ['wmd2htmlimg0', 'wmd2htmlimg0', ...want.map((rel) => path.join(r.fd, rel))])
+                assert.strict.equal(r.html.includes('<p>src="wmd2htmlimg0"</p>'), true)
+            }
+        })
+
+        it('<img>字樣落在他標籤之屬性值內而非圖片者: 輸出原引用, 該檔不須存在', async function() {
+            for (let [src, want] of [
+                ['a.png', 'a.png'],
+                ['none.png', 'none.png'],
+                ['"b&lt;{title}.png"', 'b<in.png'],
+                ['"b>.png"', 'b>.png'],
+            ]) {
+                let r = await convAs('ph-attr', 'in', `<p x' title='> <img src=${src}>' >t</p>\n\n![a](a.png)`)
+                assert.strict.deepEqual(attrsOf(r.html, 'title', 'p'), [`> <img src="${want}">`, null], src)
+                assert.strict.deepEqual(srcs(r.html), [path.join(r.fd, 'a.png')])
+                assert.strict.equal(r.html.includes('wmd2htmlimg'), false)
+            }
+        })
+
+        it('同一輸入兩次轉換之輸出相同, 不含佔位符', async function() {
+            let md = '![a](a.png)\n\n<img src="a.png">\n\n<textarea><img src="a.png"></textarea>\n\n<p x\' title=\'> <img src=a.png>\' >t</p>'
+            let hs = []
+            for (let i = 0; i < 2; i++) {
+                hs.push((await convAs('ph-twice', 'in', md)).html)
+            }
+            assert.strict.equal(hs[0] === hs[1], true)
+            assert.strict.equal(hs[0].includes('wmd2htmlimg'), false)
+        })
+
+        //以替身固定亂數, 使佔位符為已知; 輸入內有同形文字時仍不得相混
+        it('md、模板或標題內已有與本次佔位符同形之文字: 原樣輸出', async function() {
+            let bk = globalThis.crypto.getRandomValues
+            let n = 0
+            globalThis.crypto.getRandomValues = (u8) => {
+                n++
+                return u8.fill(1)
+            }
+            try {
+                let ph = `wmd2htmlimg${genID()}0`
+                for (let [stem, md, htmlTemp, want] of [
+                    ['in', `![a](a.png)\n\n<image src="${ph}">`, '{html}', ['a.png', ph]],
+                    ['in', '![a](a.png)', `<img src="${ph}">{html}`, [ph, 'a.png']],
+                    [ph, '![a](a.png)\n\n<image src="{title}">', '{html}', ['a.png', ph]],
+                    ['in', '![a](a.png)', '{html}', ['a.png']],
+                ]) {
+                    n = 0
+                    let r = await convAs('ph-same', stem, md, { htmlTemp })
+                    assert.strict.deepEqual(srcs(r.html), want.map((v) => (v === ph ? v : path.join(r.fd, v))))
+                    assert.strict.equal(n > 0, true) //前提: 每次轉換皆取亂數, 替身有作用
+                }
+            }
+            finally {
+                globalThis.crypto.getRandomValues = bk
+            }
+        })
+
     })
 
     describe('imgConvertToBase64=false 改寫為絕對路徑', function() {

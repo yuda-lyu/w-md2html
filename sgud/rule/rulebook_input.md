@@ -100,7 +100,7 @@
 
 - 規則(2026-12-14,排程第 1035 項 MD4):`fpOut` 須為可寫入之檔案路徑字串,以 wsemi `chkPath(fpOut, 'fpOut', { file: true })` 判定(單一實作,與 `rd.strictPath` 共用 `_chkPathMsg`);非空字串、不含 NUL、不以 `/` 或 `\` 結尾、最末段不為 `.`／`..`、不為根(磁碟根、UNC 分享根)、不為 `\\.\` 裝置命名空間;不合者於**任何轉換之前**回傳 `Promise.reject(new Error(<說明>))`(2026-12-28 前為字串 reject,見 R-REJECT-01),訊息 `invalid fpOut: must be a non-empty string`、`…must not contain a NUL character`、`…must be a file path`,不含傳入之值(dspec V19、V20).置於 `fpIn` 存在檢查之後(兩者皆無效時先報 `fpIn`);**無條件**:有給 `funProcFpOut` 時此處仍須有效,`funProcFpOut` 回傳之路徑不另檢查(寫入時由 fs 處理).`funProcFpOut` 之回傳值一律 `await`,不以 `ispm` 先判定(2026-12-28;thenable 與自設 `Symbol.toStringTag` 之 Promise 亦取其結果);盤點 `git grep --untracked -nE "ispm\(|ispm\.mjs" -- src` 應為 0 命中(對照:同式把 `ispm` 換成 `isfun` 應有命中).
 - why:過去不檢查,無效之 `fpOut`(`undefined`、`null`、非字串、空字串、含 NUL)要等整個轉換完才於 `fs.writeFileSync` 拋出與 `fpOut` 無關之 `TypeError`／`ENOENT`,缺圖等其他錯誤且先於此現身,肇因難辨;以分隔字元結尾之路徑(`x/`)於 Windows 過去寫出無結尾分隔字元之檔(實測).
-- 行為變更(需裁示,見 state):`fpOut` 給 `undefined`/`null`/空字串而由 `funProcFpOut` 回傳實際路徑者,過去可行,現被拒;下游自有套件(w-md2docx `src/cvMdTo.mjs:164`、`src/cvMdToDocx.mjs:142`)恆傳非空之絕對路徑,不受影響.
+- 行為變更(裁定維持拒收,已寫入 README):`fpOut` 給 `undefined`/`null`/空字串而由 `funProcFpOut` 回傳實際路徑者,過去可行,現被拒;下游自有套件(w-md2docx `src/cvMdTo.mjs:164`、`src/cvMdToDocx.mjs:142`)恆傳非空之絕對路徑,不受影響.
 - 盤點指令:`git grep --untracked -nE "chkPath|fpOut" -- src/WMd2html.mjs`;判準:`chkPath(fpOut` 恰 1 處,位於 `fsIsFile(fpIn)` 檢查之後、任何 `fs`／轉換呼叫之前;`fs.writeFileSync(fpOut` 之前無其他對 `fpOut` 之改寫(除 `funProcFpOut`).
 - 測試:`test/unit-inputGuard.test.mjs` 之 fpOut 組(無效值表含精確訊息、先於轉換〔缺圖時仍報 `fpOut`、`funProcFpOut` 不被呼叫〕、有效形態、`fpIn` 不存在與非字串之固定訊息不帶路徑).指令同上.
 - `fpIn` 之訊息(2026-12-14 主控複審時改):不存在(含非字串)一律 `Promise.reject(new Error('fpIn does not exist'))`,不回顯路徑(dspec V20、K9;與 w-md2docx 之 `'fpInMd does not exist'` 同).盤點指令:`git grep -n "does not exist" -- src`;判準:`WMd2html.mjs` 恰 1 處且為固定字串,無 `${fpIn}`.
@@ -127,3 +127,29 @@
 
 - 盤點指令:`git grep --untracked -n "fsIsFile(" -- src`,應恰 3 處如上表.
 - 測試:`test/unit-fileLink.test.mjs`.Windows 一般帳號無權建立檔案連結,該檔先試建真的連結,建不出者以 `fs` 之替身代之(lstat 得連結本身,stat、realpath 與讀檔跟進);真的檔案連結未於 Windows 實測,可建立連結之環境執行同一測試檔即為實測.
+
+## R-SCAN-01 掃描輸入內容之程式須於線性時間完成
+
+- 規則(2026-12-29,mh1837):對 md、html 屬性值、CSS 值與表格之掃描,輸入加倍時耗時約加倍.正規表示式不得有:①相鄰而可比對同一字元、中間各項皆可為空之量詞;②以 `$` 錨定而其前之量詞可由字串中間任一處起算者;③起首可重複出現,而找不到結尾時各自重掃至字串結尾者;④同一段文字可有多種切法之巢狀量詞.做不到者改為逐字掃描,或自右而左記下各位置之結果.表格以列與欄之索引(Map、Set)取格,不為每一欄或每一格重掃整列.
+- why:md 可為他人所給之長文,轉換期間占住事件迴圈;規則①～④之樣式於一般文件看不出差別.
+- 改寫掃描之要求:判定結果不得改變.以改前之版本為基準,含固定案、隨機短字串(字元集只取語法字元,使命中率夠高)之對拍,且先植入一個差異確認對拍驗得出來.
+- 站點全集與判準:
+
+| 站點 | 作法 |
+|---|---|
+| `src/_htmlScan.mjs` `replaceTags`(圖表名、圖片引用) | 已套:先自右而左求得各位置所在標籤之結尾,再由左而右逐標籤處理 |
+| `src/_htmlScan.mjs` `removeEmptyLinks`(圖片移除後之無文字連結) | 已套:自右而左記下各位置起可否接到連結結尾 |
+| `src/WMd2html.mjs` `isNoAccessCss` | 已套:樣式內之空白量詞各由一個必要字元隔開 |
+| `src/WMd2html.mjs` `getSrcsetUrls` | 已套:尾端逗號逐字去除 |
+| `src/WMd2html.mjs` `getUnresolvedRefs` | 已套:先取出成對大括號,再濾除只有空白者 |
+| `src/md2html.mjs` `getDecls`、`reCssToken` | 已套:各分支之首字元互斥或依序先中,每個字元只屬一個單位 |
+| `src/md2html.mjs` `parseCols`、`mergeCellsH` | 已套:欄索引以 Set 去重與查找 |
+| `src/md2html.mjs` `getColMap`、`getNthCells`、`mergeCellsV` | 已套:每欄只記佔住最久之格,各列、各欄之格以 Map 取得 |
+| `src/md2html.mjs` 之 `/;\s*$/`(2 處)、`reImportant` | 不需改:起首為必要字元,其後之空白段互不重疊 |
+| `src/WMd2html.mjs` `findAttr` 之 `reAttr`、`getSrcsetUrls` 之 `re`、`isNoAccessCss` 之跳脫還原、`getUnresolvedRefs` 之空白折疊 | 不需改:每次比對由前一次之結尾續行,各段互不重疊 |
+| `src/md2html.mjs` 之樣式選項格式(`reColor` 等) | 不在內:對象為呼叫端之選項值,不是輸入內容 |
+| `src/WMd2html.mjs` `cvItemNum` 逐一圖表名取代全文 | 刻意不改:耗時為圖表數與文件長度之積,數字見 `rulebook.md`〈已知限制〉 |
+| marked、DOMPurify、jsdom、KaTeX、highlight.js、wsemi `html2str` | 不在內:相依套件之耗時,由該套件處理 |
+
+- 盤點指令:`git grep --untracked -nE "/.*[*+{].*/[gimsuy]*[,.;)]|new RegExp\(" -- src`(另含註解與 import 列);判準:作用於輸入內容而帶量詞者皆在上表.新增掃描時補列.
+- 測試:`test/unit-htmlScan.test.mjs`(兩函數與所等同之正規表示式逐一比對:固定案、隨機 30,000 組,皆傳入計次之字串,掃描位置不前進者立即轉紅而不懸置;長輸入於時限內完成)、`test/unit-scale.test.mjs`(經 `md2html`、`WMd2html` 之長輸入與大表格).掃描類以固定 5 秒為界(現行皆不到 1 秒),表格類與同一表格不帶標記時之耗時相比,不以絕對時間判定.指令:`npx mocha --no-parallel "test/unit-htmlScan.test.mjs" "test/unit-scale.test.mjs" --timeout 180000`.

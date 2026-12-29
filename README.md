@@ -34,6 +34,16 @@ To view some examples for more understanding, visit examples:
 
 ## Upgrade Notes
 
+### Breaking changes after 1.1.94：圖片引用內之 `{title}`、儲存格 `style` 之解析、尺寸選項之數值須有限、內部佔位符、大量資料之耗時
+
+未碰到下列情形者，輸出逐字不變。
+
+1. **圖片引用內之 `{title}` 先取代才解析路徑**（`WMd2html`；md 語法圖與原始 `<img>` 之 `src`）：改前 `report.md` 內之 `![圖]({title}.png)` 去找檔名為 `{title}.png` 之檔，找不到即以缺圖 reject；改後取用 `report.png`，缺圖之訊息與 `opt.imgFdLimit` 之檢查皆以取代後之路徑為準。填入路徑者為來源檔名（不含副檔名）之原文，不逸出。**使用端須改**：檔名或資料夾名本身含 `{title}` 字面之圖檔無法再引用，須改名。
+2. **儲存格 `style` 依 CSS 語法拆為各宣告**（儲存格內 `<code>` 繼承之字級與行高）：改前逐一以分號切開，註解、字串與括號內之分號會被當成宣告之結尾，`!important` 之後接註解者不被認出；改後註解略過，字串、括號與 `url()` 內之分號不分段，寫入 `<code>` 之值不含註解與 `!important`。例：`style="font-size:9pt !important /*x*/; font-size:14pt"` 之儲存格，其內 `<code>` 由 `font-size:14pt` 改為 `font-size:9pt`，與儲存格文字相同。**使用端須改**：無。
+3. **尺寸選項之字串，數值部分須為有限數**（`imgWidthMax`、`fontSizeDef`、`fontSizeH1`～`fontSizeH6`、`fontSizeP`、`fontSizeTab`、`fontSizeCode`）：改前 `'1e400px'`、`'1e400 !important'` 等照原樣寫出；改後視為不合格式，`imgWidthMax` 不設寬度，字型大小取預設（`opt.debug: true` 時提示）。**使用端須改**：無。
+4. **內部之圖片佔位符不與輸出之文字相混**（`WMd2html`）：改前 md 或模板內之文字恰與內部佔位符同形者，會被換成圖檔路徑或 `undefined`；引號不成對而使 `<img …>` 字樣落在他標籤屬性值內者，其引用於輸出成為佔位符之文字。改後前者原樣輸出，後者輸出原引用。**使用端須改**：無。
+5. **耗時不再隨輸入長度之平方成長**：大量未閉合之標籤、連續之空白或逗號、長串之註解，以及欄數多之表格（逐欄樣式、`data-merge-v`、大量 `rowspan`／`colspan`），結果不變而耗時縮短。例：200 欄 × 200 列且各欄皆列入 `data-merge-v` 之表，由約 7.3 秒降為約 1.2 秒。**使用端須改**：無。
+
 ### Breaking changes after 1.1.93：`WMd2html` 之 reject 一律為 `Error`、`imgFdLimit` 依最終內容檢查、`opt` 於呼叫當下讀畢、符號連結、`funProcFpOut` 之回傳值、`imgWidthMax` 之溢位、表格標記與儲存格字級
 
 未碰到下列情形者，輸出逐字不變。
@@ -83,9 +93,9 @@ To view some examples for more understanding, visit examples:
 | `fontFamilies` | 非空陣列，各項僅含 Unicode 字母與數字、空白（含 tab 與全形空白，不含換行）、`-`、`_`、`,` 與成對之單或雙引號；不含引號之項目寫入時外包單引號，整項即完整引號字串（或以逗號分隔之多個）之項目（如 `'Times New Roman'`）照原樣，引號只包住一部分者仍外包單引號（after 1.1.80） | 內建字型清單（任一項不合則整個列表） |
 | `fontSizeUnit` | CSS 長度單位或 `%` | `pt` |
 | `fontSizeScale` | 大於等於 0 之有限數字（含數字字串），且與最大基數 20 之積須為有限數（約 `Number.MAX_VALUE / 20` 以下；after 1.1.82，過去 `1e308` 等值被收而輸出 `font-size: Infinitypt`） | `1` |
-| `fontSizeDef`、`fontSizeH1`～`fontSizeH6`、`fontSizeP`、`fontSizeTab`、`fontSizeCode` | 數字：有效有限正數 `n`，寫入 `n × fontSizeScale` 接 `fontSizeUnit`（與 `fontSizeScale` 之積須為有限數；after 1.1.80，過去 Number 型別被忽略）；字串：數字（可帶 CSS 長度單位或 `%`）或字型大小關鍵字（如 `small`、`x-large`、`inherit`），照用、不乘倍率 | 各鍵基數 × `fontSizeScale`，接 `fontSizeUnit` |
+| `fontSizeDef`、`fontSizeH1`～`fontSizeH6`、`fontSizeP`、`fontSizeTab`、`fontSizeCode` | 數字：有效有限正數 `n`，寫入 `n × fontSizeScale` 接 `fontSizeUnit`（與 `fontSizeScale` 之積須為有限數；after 1.1.80，過去 Number 型別被忽略）；字串：數字（可帶 CSS 長度單位或 `%`；數值須為有限數，after 1.1.94）或字型大小關鍵字（如 `small`、`x-large`、`inherit`），照用、不乘倍率 | 各鍵基數 × `fontSizeScale`，接 `fontSizeUnit` |
 | `textAlignH1`～`textAlignH6` | `left`、`right`、`center`、`justify`、`justify-all`、`start`、`end`、`match-parent`、`inherit`、`initial`、`unset`、`revert`、`revert-layer` | `left` |
-| `imgWidthMax` | 大於等於 0 之有限數字（含數字字串，單位 px；數值 `-0` 同 `0`，帶負號之字串不收）；數字加 CSS 長度單位或 `%` 之字串；`none`、`max-content`、`min-content`、`fit-content`、`stretch`、`inherit`、`initial`、`unset`、`revert`、`revert-layer` | 不設 `max-width` |
+| `imgWidthMax` | 大於等於 0 之有限數字（含數字字串，單位 px；數值 `-0` 同 `0`，帶負號之字串不收）；數字加 CSS 長度單位或 `%` 之字串（數值須為有限數；after 1.1.94）；`none`、`max-content`、`min-content`、`fit-content`、`stretch`、`inherit`、`initial`、`unset`、`revert`、`revert-layer` | 不設 `max-width` |
 
 顏色、字型大小、對齊與 `imgWidthMax` 之字串可加 `!important`。
 

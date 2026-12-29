@@ -233,6 +233,13 @@ describe('unit-styleOpt 樣式類選項值之格式', function() {
             await rej('fontSizeDef', [true, ['12pt'], { toString: () => '12pt' }, Object('12pt')])
         })
 
+        //規格: 數值部分須為有限數, 帶單位與!important者亦同(寫出Infinity或溢位之數值者, 瀏覽器視為無效或極大)
+        it('尺寸: 數值部分非有限數者, 不論有無單位與!important皆不收', async function() {
+            for (let key of sizeKeys) {
+                await rej(key, ['1e400', '1e400pt', '+1e309px', '1e400 !important', '1e400pt!important', ' 1e400% '])
+            }
+        })
+
         it('對齊', async function() {
             for (let key of alignKeys) {
                 await rej(key, ['middle', 'left;', 'left right', 'leftx', 'xleft', 'centre', ''])
@@ -242,10 +249,10 @@ describe('unit-styleOpt 樣式類選項值之格式', function() {
 
         //規格: 數字與數字字串須為非負有限數; 帶負號之字串不收, 數值-0等於0故收
         it('imgWidthMax: 數字字串之數值須有限; -0同0', async function() {
-            for (let v of ['1e400', ' 1e400 ', '+1e309', '-0', -1e-9]) {
+            for (let v of ['1e400', ' 1e400 ', '+1e309', '1e400px', '1e400 !important', '+1e309%!important', '-0', -1e-9]) {
                 assert.strict.equal(await imgStyle(v), '', String(v))
             }
-            for (let [v, w] of [['1e3', '1e3px'], ['1e308', '1e308px'], [-0, '0px'], [0, '0px'], ['0', '0px']]) {
+            for (let [v, w] of [['1e3', '1e3px'], ['1e308', '1e308px'], ['1e308px', '1e308px'], ['1e3 !important', '1e3 !important'], [-0, '0px'], [0, '0px'], ['0', '0px']]) {
                 assert.strict.equal(await imgStyle(v), `max-width:${w}; height:auto;`, String(v))
             }
         })

@@ -747,6 +747,34 @@ describe('unit-imgFdLimit 限定圖片來源資料夾(opt.imgFdLimit)', function
             }
         })
 
+        it('圖片引用內之{title}: 以取代後之路徑判定', async function() {
+            let c = mk('title-img')
+            for (let md of ['![a]({title}.png)', '<img src="{title}.png">']) {
+                let r = await runAs(c, 'in', md)
+                assert.strict.equal(r.html.includes('src="data:image/png;base64,'), true)
+                assert.strict.deepEqual(await runAs(c, 'in', md, { imgFdLimit: c.job }), r)
+            }
+            for (let md of ['![a]({title}/outside/secret.png)', '<img src="{title}/outside/secret.png">', '![a]({title}/outside/none.png)']) {
+                assert.strict.deepEqual(await runAs(c, '..', md, { imgFdLimit: c.job }), { msg: msgNo(1), html: null }, md)
+            }
+        })
+
+        it('落在屬性值內之圖片引用: 以輸出之文字判定', async function() {
+            let c = mk('attr-ref')
+            let mkMd = (ref) => `<div>\n<img x' srcset='#a <img src="a, ${ref}">' >\n</div>`
+            assert.strict.equal((await runAs(c, 'in', mkMd('#x'), { imgFdLimit: c.job })).msg, null)
+            assert.strict.deepEqual(await runAs(c, 'in', mkMd('//probe.invalid/x.png'), { imgFdLimit: c.job }), { msg: msgNo(1), html: null })
+
+            //不載入資源之屬性: 各引用依所寫之文字留在輸出
+            let refs = ['//probe.invalid/x.png', '//probe.invalid/y.png']
+            let md = `<div>\n${refs.map((ref) => `<img x' title='#a <img src="${ref}">' >`).join('\n')}\n</div>`
+            for (let opt of [{}, { imgFdLimit: c.job }]) {
+                let { msg, html } = await runAs(c, 'in', md, opt)
+                assert.strict.equal(msg, null)
+                assert.strict.deepEqual(html.match(/title="[^"]*"/g), refs.map((ref) => `title="#a &lt;img src=&quot;${ref}&quot;&gt;"`))
+            }
+        })
+
         it('各取代只做一次: 檔名含{title}或{html}字面者照原樣, md與htmlTemp內皆同', async function() {
             let c = mk('title-once')
             let htmlTemp = '<html><head><title>{title}</title></head><body><ul><li>t</li></ul>{html}<hr>{html}</body></html>'
