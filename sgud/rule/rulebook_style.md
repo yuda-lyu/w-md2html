@@ -18,15 +18,15 @@
 
 ## R-KATEX-01 公式含中文或字型外符號時須仍渲染為公式,不因 KaTeX strict 丟錯或轉為錯誤呈現
 
-- 規則:`src/md2html.mjs` 傳給 marked-katex-extension 之選項為 `throwOnError:false`、`nonStandard:true`,**不明設 `strict`**(依 KaTeX 預設:0.19.1 `src/Settings.ts` 之 `strict` 無 `default`,依該檔規則「未指定時由首個允許型別決定」=列舉首值 `'warn'`;實測行為同 `'warn'`).含中文等非數學字元(`unicodeTextInMathMode`)與不在 KaTeX 字型內之符號(`unknownSymbol`、`symbolNotInFont`,如 emoji、☃、阿拉伯字母)之公式須渲染為公式(`.katex`,字元排入顯示層 `.katex-html`),僅 KaTeX 以 `console.warn` 提示,不丟錯、不轉為 `.katex-error`;只有 TeX 語法錯誤(ParseError,如 `\frac{1`)才以 `.katex-error` 紅字呈現原始碼.若日後要明設 `strict`:不得為 `'error'`,亦不得為對上列錯誤碼回 `'error'`/`true` 之函式;明設須同時於 README 說明.
+- 規則:`src/md2html.mjs` 傳給 marked-katex-extension 之選項為 `throwOnError:false`、`nonStandard:true`,**`strict:'ignore'`**(2026-12-30 起明設;未設時 KaTeX 逐字以 `console.warn` 警告,輸出之 HTML 相同).含中文等非數學字元(`unicodeTextInMathMode`)與不在 KaTeX 字型內之符號(`unknownSymbol`、`symbolNotInFont`,如 emoji、☃、阿拉伯字母)之公式須渲染為公式(`.katex`,字元排入顯示層 `.katex-html`),不輸出 strict 警告、不丟錯、不轉為 `.katex-error`;只有 TeX 語法錯誤(ParseError,如 `\frac{1`)才以 `.katex-error` 紅字呈現原始碼.若日後要明設 `strict`:不得為 `'error'`,亦不得為對上列錯誤碼回 `'error'`/`true` 之函式;明設須同時於 README 說明.
 - why:KaTeX 0.19.0 起缺字元度量改經 `strict` 回報(錯誤碼 `symbolNotInFont`),`strict` 為 `'error'` 時丟 ParseError(0.18.10 該錯誤碼不經 `strict`,實測);本套件 `throwOnError:false` 會把丟錯轉成 `.katex-error`,中文公式將整個變紅字原文.
 - 單一擁有者:`src/md2html.mjs` 之 `markedKatex({...})` 選項;marked-katex-extension(`lib/index.esm.js`)以 `katex.renderToString(text, { ...options, displayMode })` 原樣透傳選項,不自設 `strict`(2026-11-09 讀碼).
-- 盤點指令:`git grep -n "strict" -- src` 應無結果(離開碼 1;2026-11-09 實測無符合);`git grep -n "markedKatex" -- src` 應只有 `src/md2html.mjs` 之 import 與 `marked.use(markedKatex({` 兩處.
+- 盤點指令:`git grep -n "strict: 'ignore'" -- src` 應恰 1 處;`git grep -n "markedKatex" -- src` 應只有 `src/md2html.mjs` 之 import 與 `marked.use(markedKatex({` 兩處.
 - 站點全集與判準(2026-11-09):
 
 | 站點 | 判準 |
 |---|---|
-| `src/md2html.mjs` `markedKatex({ throwOnError:false, nonStandard:true })` | 已套(刻意不明設 `strict`) |
+| `src/md2html.mjs` `markedKatex({ throwOnError:false, nonStandard:true, strict:'ignore' })` | 已套 |
 | `src/WMd2html.mjs` | 經 md2html,不另呼叫 KaTeX;其 `getUnresolvedRefs` 排除 `.katex`/`.katex-error`/`math`(見 R-FIGREF-01) |
 
 - 實測矩陣(2026-11-09,`katex.renderToString(tex, { throwOnError:false, strict })`,katex 0.18.10 與 0.19.1 各一;`.katex-error` 欄為輸出含 `katex-error`):
@@ -41,9 +41,9 @@
 
   另:`strict` 為回傳 undefined 之函式時,0.19.1 視同未設(警告;與 0.19.0 發布說明「回傳 undefined/null 改為警告」一致),0.18.10 視同 `'ignore'`(中文 0 則警告);兩版皆不丟錯、不轉 `.katex-error`.
 
-- 測試:`test/unit-md2html-deps.test.mjs` 之「含中文字元之公式」、「含不在字型內之符號」、「語法錯誤之公式以 .katex-error 呈現原始碼」3 條(語意斷言:`.katex`/`.katex-display` 在、無 `katex-error`、字元在顯示層、前後文不受影響;警告之有無與文字依版本而異,不斷言).指令:`npx mocha --no-parallel "test/unit-md2html-deps.test.mjs" --timeout 180000`.
+- 測試:`test/unit-md2html-deps.test.mjs` 之「含中文字元之公式」、「含不在字型內之符號」、「語法錯誤之公式以 .katex-error 呈現原始碼」3 條(語意斷言:`.katex`/`.katex-display` 在、無 `katex-error`、字元在顯示層、前後文不受影響;三案另斷言無 strict 警告).指令:`npx mocha --no-parallel "test/unit-md2html-deps.test.mjs" --timeout 180000`.
 - 變異證據(2026-11-09,於 `./tmp` 之 src 複本改 `markedKatex` 選項,0.18.10 與 0.19.1 各跑):`strict:'error'` 兩版皆 3 條轉紅(23 綠);`strict:(code)=>code==='symbolNotInFont'?'error':'ignore'` 於 0.19.1 僅「字型外符號」1 條轉紅(25 綠)、於 0.18.10 全綠(26)——證實 0.19.0 之行為變更;無變異對照組兩版皆 26 全綠.
-- 已知限制:未設 `strict` 時,每個中文字元(math 模式)或字型外符號於 Node 端各印一則 `console.warn`(KaTeX 自身,非錯誤);要靜音須明設 `strict:'ignore'`(0.19.1 全靜音,0.18.10 仍有缺度量一則)並於 README 說明,尚未做,待裁示.
+- 已知限制:KaTeX 0.18 對字型外符號(emoji、☃ 等)仍各印一則 `No character metrics …`(不經 `strict`,無法由選項關閉;0.19.1 起經 `strict` 而全靜音).2026-12-30 以 401 式隨機公式(中文、全形標點、字型外符號、語法錯誤)比對明設前後,HTML 逐字相同.
 
 ## R-SYNTAX-01 換行與表格樣式標記一律用 data-for
 

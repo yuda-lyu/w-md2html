@@ -10,7 +10,8 @@
   - 未證:真的檔案符號連結未於 Windows 實測(一般帳號無權建立),以替身驗(R-FILELINK-01).
 - 依賴升版(2026-12-28, 晚於 1.1.92): dompurify 3.5.1 → 3.5.2(強化與整理, 無破壞性變更). `npm test` 636 passing、1 pending(pending 同前), 以 wsemi 1.9.129、w-package-tools 1.1.45 執行.
 - 依賴升版(2026-12-23):**highlight.js 11.12.0 → 11.13.0**(修多種語法之 ReDoS);輸出差異只有 bash 命令列參數新增 `hljs-attr` 上色,文字不變,`test/reportTrue.html` 隨之更新一行.`npm test` 636 passing、1 pending.
-- 套件版本:`package.json` 現為 1.1.94.各版之變更見 README〈Upgrade Notes〉;下列各筆舊紀錄所稱之 1.1.21 為當時版號.發布由使用者/主控處理.
+- 套件版本:`package.json` 現為 1.1.95.各版之變更見 README〈Upgrade Notes〉;下列各筆舊紀錄所稱之 1.1.21 為當時版號.發布由使用者/主控處理.
+- 前一次驗證:2026-12-30(KaTeX `strict:'ignore'`,R-KATEX-01;wsemi 1.9.130):401 式隨機公式之 HTML 前後逐字相同,strict 警告由 963 則降為 0;相關三案改回舊寫法皆轉紅.
 - 前一次驗證:2026-12-14(修正輪 mh1035:輸入開頭 BOM、`fpOut` 入口檢查、`fontSizeScale` 溢位界、`imgFdLimit` 改 `rd.strictPath`、未標記表格內 `code` 字級;R-BOM-01、R-FPOUT-01、R-FONTSCALE-01、R-IMGFD-01 ②、R-TABLE-02) `npm test` 635 passing、1 pending、0 failing,連跑三次(平行 2 次、`--no-parallel` 1 次)相同(基準 578/1/0;pending 同前,為 `unit-imgPath` 路徑含 `"` 之案);新增與修改之五測試檔(`unit-inputGuard` 31、`unit-cellCodeFont` 15、`unit-styleOptNum` 49、`unit-imgFdLimit` 184、`md2html.test` 55)共 334 案,於修前 src 之鏡像配本輪測試為 37 敗、294 過(331 案時,之後補 3 案);與修前輸出對拍(L3)41 案中 24 案逐位相同、17 案為預期差異、0 案非預期(輸出樹雜湊,工具以多寫/少寫/改數字三變異自驗);真 Word 16 轉 docx(經 w-html2docx):手寫字級儲存格內之 code 修前 11pt、修後 8pt/14pt,自帶 6pt 保留,無字級之儲存格不變;`eslint`(明列 7 檔)0;官方機械變異(`mutcheck`,改動行 124 項)殺 122、存活 2 判等價(M086、M113)、逾時 0;手動變異 20 項首跑殺 19、存活 1(非字串之 BOM 守衛)補 1 案後全殺.
 - 前一次驗證:2026-12-12(修正輪 mh1090:樣式字級收有限正數、`<title>` 逸出、`fontFamilies` 引號、選項只讀自有屬性、警告通道;R-STYLEOPT-01、R-OPTREAD-01、R-TITLE-01、R-FIGREF-01) `npm test` 578 passing、1 pending、0 failing,連跑兩次相同(基準 411;外審前 562;外審後補 9 案為 571;機械變異存活補 7 案為 578;pending 同前);該輪新增或修改之六測試檔(`unit-styleOptNum` 42、`unit-optReader` 92、`unit-WMd2html-out` 33、`unit-styleOpt` 56、`unit-genNumRefs` 17、`unit-md2html-jsdom` 27)共 267 案,對 HEAD 修前版為 134 敗、133 過;未給新選項時與 HEAD 對拍(L3)224 次執行 0 差異(輸出樹雜湊,工具以多寫/少寫/改數字三變異自驗);`eslint`(明列檔案)0;變異測試(改動行,280 個)首跑殺 257/280、存活 23,處置:2 項(M009、M012)由既有 `unit-imgFdLimit` 殺(原跑未納入該檔)、7 項補 `unit-styleOptNum` 7 案後殺,重跑 9/9 全殺,餘 14 判等價(逐項證據於報告);外審 `opencode-go/deepseek-v4.1-flash`(high)提 5 條,皆成立並已修(`fontFamilies` 混合引號改判完整引號字串、`WMd2html` 轉傳讀取拋錯之樣式鍵、不可列舉自有鍵之鑑別測試、README 兩處措辭、thenable 回傳之 rejection).上述變更已提交並隨 1.1.81 發布(README〈Breaking changes after 1.1.80〉已寫).
 - 前一次驗證:2026-12-11(樣式類選項值之格式限制,R-STYLEOPT-01) `npm test` 411 passing、1 pending,連跑兩次(pending 同前);新測試檔 56 條對本批改前之 `src` 為 31 敗、25 過;合格樣式值與本批改前對拍 96 檔 0 差異;`eslint` 無輸出;變異測試(`src/md2html.mjs` 之改動行,跑 5 個相關測試檔)首跑殺 168/186、存活 18,補案後重跑 18 項殺 15、餘 3 判等價(對拍 358 案 0 差異).未發布之變更:`opt.imgFdLimit`、非一般物件之 `opt` 拒絕、屬性值引號逸出、樣式類選項值之格式限制(README〈Upgrade Notes〉已寫).
@@ -45,7 +46,7 @@
 
 - **katex 維持 `^0.18.2`(已裁定)**:0.19.1 被 marked-katex-extension 之 peer 範圍阻擋(R-DEP-01 複評),等上游放寬 peer 後再升;`overrides` 對消費端無效不採.2026-12-29 複查:該套件最新仍為 5.1.13,peer 仍為 `<0.19`.
 - 巢狀深度(既有,jsdom 30.1.3 與 31.0.0 相同,R-JSDOM-01 已知限制):`innerHTML` 序列化(parse5 `serializeElement` 遞迴)使未預熱行程於約 2300 層巢狀元素即丟 `Maximum call stack size exceeded`(2200 層仍通過);範圍外未修.
-- 未設 katex `strict` 時,Node 端轉含中文之 math 會於 console 印 KaTeX 之 warn(非錯誤,R-KATEX-01 已知限制);裁定(2026-12-29):下一輪明設 `'ignore'` 靜音,並以中文與字型外符號之輸出逐字相同為驗收.
+- KaTeX 0.18 對字型外符號(emoji、☃ 等)仍於 console 各印一則 `No character metrics …`,無法由選項關閉(R-KATEX-01 已知限制);中文之警告已由 `strict:'ignore'` 靜音(2026-12-30).
 
 - 圖表名限制(與修前相同,見 R-FIGREF-01):圖題以 Markdown 修飾字元包住(`**圖n 名**`)或位於標題/清單/表格列/連結內、圖題後同行另有區塊文字、圖題後同行之 Markdown 圖片語法或連結文字,圖表名會含多餘字元而對不上(由警告列出);取代作用於整份 md 字串(含程式碼區塊內之 `{圖名}`);純 `圖n`(無名)使內文 `{}` 被取代成編號(皆既有,範圍外未修;同一行兩個 `<img src>` 丟 `size(s)!==2` 已於 2026-10-31 修正,見 R-IMGREF-01);`<img>` 標籤屬性跨多行時,圖題行只見標籤尾端,其前綴併入圖表名(`cvItemNum` 逐行處理,已知限制).
 - 圖表名另有畸形或罕見寫法之已知限制(見 R-FIGREF-01):`href` 內含「圖n」、連結同時包住圖片與圖題文字(名帶 `[href]`)、`<img 'src=x'>` 類畸形屬性.

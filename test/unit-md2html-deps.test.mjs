@@ -19,15 +19,17 @@ let conv = async (md, opt = {}) => {
     return r.html
 }
 
-//同conv, 但轉換期間吞掉katex以console.warn輸出之strict警告(避免污染測試輸出; 警告之有無與文字依katex版本而異, 不屬契約, 不斷言), 結束後還原console.warn
+//同conv, 另收集轉換期間之console.warn(不輸出, 避免污染測試輸出), 斷言其中無KaTeX之strict警告(R-KATEX-01), 結束後還原console.warn
 let convQuiet = async (md, opt = {}) => {
     let warnOri = console.warn
-    console.warn = () => {}
+    let msgs = []
+    console.warn = (...args) => msgs.push(String(args[0]))
     try {
         return await conv(md, opt)
     }
     finally {
         console.warn = warnOri
+        assert.strict.deepEqual(msgs.filter((v) => v.includes('strict mode')), [])
     }
 }
 
@@ -84,7 +86,7 @@ describe('md2html 依賴契約(升版回歸)', function() {
         assert.strict.equal(out.includes('\\frac{1'), true)
     })
 
-    //規格: 同上, 且md2html.mjs未明設strict, 依KaTeX預設('warn'): math內含中文等非數學字元屬非LaTeX相容輸入, 僅console.warn,
+    //規格: 同上, 且md2html.mjs明設strict:'ignore': math內含中文等非數學字元屬非LaTeX相容輸入, 不輸出警告(由convQuiet斷言),
     //  不丟錯且仍以公式呈現(中文排入顯示層); 若strict變為'error', throwOnError:false會使其變成.katex-error之紅字原文, 本案即轉紅
     it('KaTeX: 含中文字元之公式(行內math模式、區塊\\text)正常渲染, 不丟錯, 不轉為 .katex-error', async function() {
         let out = await convQuiet('面積 $面積 = x^2$ 之式\n\n$$\n\\text{單位：公尺} = x^2\n$$')
@@ -98,7 +100,7 @@ describe('md2html 依賴契約(升版回歸)', function() {
     })
 
     //規格: 同上; KaTeX 0.19.0 起缺字元度量改經strict回報(symbolNotInFont), 'error'時丟錯; 本案之符號(emoji、☃)不在KaTeX字型內,
-    //  預設('warn')下仍須渲染, 不丟錯, 不轉為.katex-error, 符號保留於顯示層
+    //  strict:'ignore'下仍須渲染, 不丟錯, 不轉為.katex-error, 符號保留於顯示層
     it('KaTeX: 含不在字型內之符號(emoji、☃)之公式正常渲染, 不丟錯, 不轉為 .katex-error', async function() {
         let out = await convQuiet('甲 $x = 😀$ 乙 $☃$ 丙')
         assert.strict.equal(out.split('class="katex"').length - 1, 2) //兩個公式皆以公式呈現

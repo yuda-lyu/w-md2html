@@ -34,6 +34,10 @@ To view some examples for more understanding, visit examples:
 
 ## Upgrade Notes
 
+### Behavior change after 1.1.95：公式含中文時不再輸出警告
+
+公式內含中文、全形標點等字元時，過去 KaTeX 於 Node 端逐字以 `console.warn` 輸出 `LaTeX-incompatible input and strict mode is set to 'warn' …`；現不再輸出，產出之 HTML 逐字相同。不在 KaTeX 字型內之符號（emoji、☃ 等）仍由 KaTeX 各輸出一則 `No character metrics …`。無須調整。
+
 ### Breaking changes after 1.1.94：圖片引用內之 `{title}`、儲存格 `style` 之解析、尺寸選項之數值須有限、內部佔位符、大量資料之耗時
 
 未碰到下列情形者，輸出逐字不變。

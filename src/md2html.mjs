@@ -533,6 +533,7 @@ async function md2html(md, opt = {}) {
     marked.use(markedKatex({
         throwOnError: false, //不要遇錯就丟例外
         nonStandard: true, //允許單行公式$...$可支援沒有空白格式
+        strict: 'ignore', //含中文或不在KaTeX字型內之符號者照常呈現, 不逐字於console輸出警告
     }))
 
     //擴充註腳Footnote
