@@ -69,8 +69,10 @@ import getOptReader from 'wsemi/src/getOptReader.mjs'
 import chkPath from 'wsemi/src/chkPath.mjs'
 import htmlEncode from 'wsemi/src/htmlEncode.mjs'
 import isPathInside from 'wsemi/src/isPathInside.mjs'
+import genID from 'wsemi/src/genID.mjs'
 import wi from 'w-image-proc/src/WImageProc.mjs'
 import md2html from './md2html.mjs'
+import { replaceTags, removeEmptyLinks } from './_htmlScan.mjs'
 
 
 //轉給md2html之opt鍵(樣式類選項21鍵與debug、funLog): 由本函數以讀取器取原值(不檢測, 由md2html檢測與提示)後轉給, 不展開opt(展開會再讀一次存取器)
@@ -117,7 +119,7 @@ let isNoAccessSrc = (src) => src === '' || /^(?:#|data:)/i.test(src)
 //CSS值是否不存取外部資源: 先還原CSS跳脫(使\75rl(…)現形), url()之內容只准data:、錨點與空值;
 //  其他可載入資源之寫法(image-set(), image(), cross-fade(), src(), @import, IE之progid:濾鏡)不論其內容一律不准; 不剔除註解(避免字串內之註解記號遮蔽其後內容)
 //  跳脫出之引號與)不是語法字元(url()不因而結束), 還原為U+FFFD; url()之值前後只認CSS之空白(tab, LF, FF, CR, 半形空格),
-//  其他空白(如不換行空白)屬位址之一部分; 空值僅限無引號或成對之空字串
+//  其他空白(如不換行空白)屬位址之一部分; 空值僅限無引號或成對之空字串; 樣式內不得有相鄰之空白量詞(空白長時耗時成平方, R-SCAN-01)
 let isNoAccessCss = (v) => {
     let t = v.replace(/\\(?:([0-9a-f]{1,6})(?:\r\n|[\t\n\f\r ])?|([\s\S]))/gi, (m, hex, ch) => {
         let c = ch
@@ -127,7 +129,7 @@ let isNoAccessCss = (v) => {
         }
         return /["')]/.test(c) ? '\u{FFFD}' : c
     }).toLowerCase()
-    return !/image-set\(|image\(|cross-fade\(|src\(|@import|progid:|url\((?![\t\n\f\r ]*(?:["']?[\t\n\f\r ]*(?:data:|#)|(?:"[\t\n\f\r ]*"|'[\t\n\f\r ]*')?[\t\n\f\r ]*\)))/.test(t)
+    return !/image-set\(|image\(|cross-fade\(|src\(|@import|progid:|url\((?![\t\n\f\r ]*(?:(?:["'][\t\n\f\r ]*)?(?:data:|#)|(?:(?:"[\t\n\f\r ]*"|'[\t\n\f\r ]*')[\t\n\f\r ]*)?\)))/.test(t)
 }
 
 
@@ -139,7 +141,11 @@ let getSrcsetUrls = (v) => {
     while ((m = re.exec(v)) !== null) {
         let url = m[1]
         if (url.endsWith(',')) {
-            url = url.replace(/,+$/, '')
+            let n = url.length //逐字自尾端去逗號, 不用/,+$/(位址中間之連續逗號會使其耗時成平方)
+            while (url[n - 1] === ',') {
+                n--
+            }
+            url = url.slice(0, n)
         }
         else {
             let inParens = false
@@ -177,7 +183,7 @@ let getSrcsetUrls = (v) => {
  * @param {string[]} [opt.fontFamilies=['Microsoft JhengHei','Avenir','Helvetica','Arial','sans-serif']] 輸入內文字型優先順序列表。格式：非空陣列，各項為只含Unicode字母數字、空白(tab與Unicode空白分隔字元，不含換行)、'-'、'_'、','與成對之單或雙引號之字串；任一項不合則整個列表改用預設。寫入時不含引號之項目外包單引號，整項即完整引號字串(或以逗號分隔之多個完整引號字串與不含引號之名稱)之項目(如"'Times New Roman'")照原樣不再重複包引號，引號只包住項內一部分者(如'Arial "Foo"')仍外包單引號
  * @param {String} [opt.fontSizeUnit='pt'] 輸入字型大小單位字串，可使用例如'pt'、'px'等，預設'pt'。格式：CSS長度單位(px、pt、pc、in、cm、mm、q、em、rem、ex、ch、cap、ic、lh、vw與vh類、cq類)或%
  * @param {Number} [opt.fontSizeScale=1] 輸入字型大小縮放倍率數字，預設1。格式：大於等於0之有限數字或數字字串，且與最大基數20之積須為有限數(約Number.MAX_VALUE/20以下，超過者視為不合格式而改用預設，不輸出Infinity)
- * @param {Number|String} [opt.fontSizeDef] 輸入內文字型大小數字或字串，例如12或'14px'，預設為12*fontSizeScale+fontSizeUnit。格式：有效有限正數n(寫入n*fontSizeScale+fontSizeUnit，同預設之算式，與fontSizeScale之積須為有限數；包裝物件、bigint不收)；字串型之數字或數字加單位(單位限fontSizeUnit格式所列者，照用不乘倍率)，或CSS字型大小關鍵字(如'small'、'x-large'、'smaller'、'inherit')
+ * @param {Number|String} [opt.fontSizeDef] 輸入內文字型大小數字或字串，例如12或'14px'，預設為12*fontSizeScale+fontSizeUnit。格式：有效有限正數n(寫入n*fontSizeScale+fontSizeUnit，同預設之算式，與fontSizeScale之積須為有限數；包裝物件、bigint不收)；字串型之數字或數字加單位(數值須為有限數，單位限fontSizeUnit格式所列者，照用不乘倍率)，或CSS字型大小關鍵字(如'small'、'x-large'、'smaller'、'inherit')
  * @param {Number|String} [opt.fontSizeH1] 輸入h1字型大小數字或字串，預設為20*fontSizeScale+fontSizeUnit，格式同fontSizeDef
  * @param {Number|String} [opt.fontSizeH2] 輸入h2字型大小數字或字串，預設為16*fontSizeScale+fontSizeUnit，格式同fontSizeDef
  * @param {Number|String} [opt.fontSizeH3] 輸入h3字型大小數字或字串，預設為14*fontSizeScale+fontSizeUnit，格式同fontSizeDef
@@ -193,11 +199,11 @@ let getSrcsetUrls = (v) => {
  * @param {String} [opt.textAlignH4='left'] 輸入h4對齊方式，預設'left'，格式同textAlignH1
  * @param {String} [opt.textAlignH5='left'] 輸入h5對齊方式，預設'left'，格式同textAlignH1
  * @param {String} [opt.textAlignH6='left'] 輸入h6對齊方式，預設'left'，格式同textAlignH1
- * @param {Number|String} [opt.imgWidthMax=null] 輸入圖片樣式給予最大寬度，可輸入數字500單位為px，或是字串例如'100%'，預設null。格式：大於等於0之有限數字或數字字串(單位px；數值-0同0，帶負號之字串不收)；數字加單位之字串(單位限fontSizeUnit格式所列者)；或none、max-content、min-content、fit-content、stretch、inherit、initial、unset、revert、revert-layer
+ * @param {Number|String} [opt.imgWidthMax=null] 輸入圖片樣式給予最大寬度，可輸入數字500單位為px，或是字串例如'100%'，預設null。格式：大於等於0之有限數字或數字字串(單位px；數值-0同0，帶負號之字串不收)；數字加單位之字串(數值須為有限數，單位限fontSizeUnit格式所列者)；或none、max-content、min-content、fit-content、stretch、inherit、initial、unset、revert、revert-layer
  * @param {Boolean} [opt.debug=false] 輸入是否輸出警告布林值，須恰為true才生效，預設false。上列樣式類選項給了而不合格式、linkBlank、tableHorizontalAlignmentCenter、htmlTemp、imgConvertToBase64、funProcFpOut給了而非預期型別、或該鍵之讀取拋錯(存取器拋錯)時，警告其鍵名與預設值(不含傳入之值)，同一行程相同之警告只輸出一次
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，預設null。(1)上述debug警告：格式為(msg, { fn, reason, key })=>{}，僅debug為true時使用，未給則用console.warn。(2)圖表編號後仍對不上之{…}警告(其所列為md原文)：未給funLog(或非函數)時只以console.log輸出一行筆數('warning: N reference(s) match no figure/table name'，不含原文)；給了函數則改交funLog(msg, { fn, reason: 'unresolved', names })，msg同上之筆數訊息，原文{…}之陣列只在names，不再輸出至console，不須debug；檢查本身失敗時msg為'warning: failed to check unresolved references'、第二參數為{ fn, reason: 'failed', err }。funLog之拋錯與回傳之rejection皆忽略，不中斷轉換
  * @param {String} [opt.htmlTemp=null] 輸入模板字串，其內須取代{title}與{html}，{title}取代為來源檔名(不含副檔名)經HTML逸出(&amp; &lt; > " ' 與`轉為字元參照)之字串，預設null
- * @param {Boolean} [opt.imgConvertToBase64=true] 輸入本機圖片是否自動轉Base64內嵌布林值，預設true。md語法圖與原始&lt;img>標籤之src皆以md所在資料夾解析路徑(絕對路徑則照用)，原始&lt;img>之src值可為雙引號、單引號或無引號，同一行(同一段文字)可有任意多個，只處理&lt;img>標籤之src屬性(data-src與其他標籤之src不處理)，程式碼區塊與行內程式碼內之文字不視為圖片引用；原始&lt;img>之src值照字面解讀，字元參照(&amp;…;)與百分比編碼不解碼；圖片檔為符號連結者跟進；具通訊協定(如https:、data:)之網址不處理。true時輸出為自足html，各圖重新編碼為PNG內嵌，圖片總量過大(base64合計超過上限)則reject。false時不讀取、不轉碼，圖片src改寫為本機絕對路徑(Windows為反斜線形式，Word可解析；正斜線與百分比編碼不可)，輸出html不可攜，僅供同機之後續處理(如轉Word)。兩種模式下，圖片檔不存在皆reject，訊息列出全部缺圖路徑
+ * @param {Boolean} [opt.imgConvertToBase64=true] 輸入本機圖片是否自動轉Base64內嵌布林值，預設true。md語法圖與原始&lt;img>標籤之src皆以md所在資料夾解析路徑(絕對路徑則照用)，原始&lt;img>之src值可為雙引號、單引號或無引號，同一行(同一段文字)可有任意多個，只處理&lt;img>標籤之src屬性(data-src與其他標籤之src不處理)，程式碼區塊與行內程式碼內之文字不視為圖片引用；原始&lt;img>之src值照字面解讀，字元參照(&amp;…;)與百分比編碼不解碼；圖片檔為符號連結者跟進；具通訊協定(如https:、data:)之網址不處理；src內之{title}先取代為來源檔名(不含副檔名，不逸出)才解析路徑，故檔名或所寫路徑本身含{title}字面之圖檔無法引用。true時輸出為自足html，各圖重新編碼為PNG內嵌，圖片總量過大(base64合計超過上限)則reject。false時不讀取、不轉碼，圖片src改寫為本機絕對路徑(Windows為反斜線形式，Word可解析；正斜線與百分比編碼不可)，輸出html不可攜，僅供同機之後續處理(如轉Word)。兩種模式下，圖片檔不存在皆reject，訊息列出全部缺圖路徑
  * @param {String} [opt.imgFdLimit=null] 輸入限定輸出中可載入資源之來源之資料夾字串，用於處理不受信任之md(例如服務端轉換請求之md時傳入其作業夾)，未給(undefined、null)不限。給了須為非空、非純空白(含全形空白與不換行空白)且不含NUL字元之字串，否則reject 'invalid opt.imgFdLimit: must be a non-empty string'(非字串或空字串)、'invalid opt.imgFdLimit: must be a non-blank string'(純空白)或 'invalid opt.imgFdLimit: must not contain a NUL character'(不改用預設)，經path.resolve後為限定資料夾(相對路徑依工作目錄)；另非一般物件之opt(陣列、類別實例、原始值、函數)不論是否帶本鍵皆reject 'invalid opt: must be a readable object'。給了有效值時，md轉出內容(不含htmlTemp)之各參照須合於下列規則，否則reject：(1)&lt;img>之src(md語法圖與原始&lt;img>)須為解析後位於限定資料夾內之本機檔(依實體位置判定，跟進junction與符號連結；限定資料夾本身不算)或data: URL；空值與只有錨點(#…)者無外部存取，維持原樣。其餘一律不允許：絕對路徑或..跳出限定資料夾、其他磁碟、\\起首之路徑(UNC、裝置命名空間與\\?\寫法，即使指向限定資料夾內亦同；以字串判定，不存取該路徑)、通訊協定(http:、https:、file:等)、協定相對(//)，以及輸出中未經本套件登記之相對路徑(如寫成&lt;image>標籤者)。(2)其他可載入資源之參照只收data: URL、只有錨點(#…)與空值(不收任何路徑或網址)：srcset(各候選逐一判定)、poster、非&lt;img>之src(video、audio、source、track、input、mglyph等)、background、href與xlink:href(svg之image、feImage、pattern、textPath等；超連結a、area與MathML元素除外)、style屬性與&lt;style>內容與SVG呈現屬性(fill、stroke、filter、clip-path、mask、marker-start/mid/end、color-profile)及動畫之values、by內之url()；該等CSS值中之image-set()、image()、cross-fade()、src()、@import與progid:一律不收(CSS跳脫先還原後判定)。須使用者動作者(超連結、form action)與不載入者(cite、usemap)不在內；本套件自身之兩個樣式表&lt;link>(highlight.js與KaTeX之CDN)不受限，開啟html之程式可能連網取得。判定以{title}等字串取代後之最終內容為準，先於未解析引用之警告、缺圖檢查與讀取任何圖檔，reject訊息固定且只含處數(如 '2 resource reference(s) are not allowed by opt.imgFdLimit')，不含路徑或網址。兩種imgConvertToBase64模式皆適用
  * @param {Function} [opt.funProcFpOut=null] 輸入處理輸出檔名函數，函數會傳入{fpOut,pretitle}，分別為原始輸出檔位置與提取Markdown內pretitle區文字，須回傳輸出檔位置，可為sync或async(回傳值一律await，thenable亦可)，預設null
  * @returns {Promise} 回傳Promise，resolve回傳成功訊息，reject一律回傳Error物件(說明在message)；opt.funProcFpOut所拋或reject之值則原樣傳出
@@ -324,10 +330,6 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
         return pretitle
     }
 
-    //以註解或標籤為單位由左而右掃描html字串之掃描式(取圖表名之getItemName與登記圖片引用之cvPicRef共用), 供new RegExp(reTag, 'g')使用:
-    //  註解整段為一個單位(未閉合者至字串結尾), 標籤名稱至空白,/,>為止(群組1), 其後屬性部分(群組2)可含引號包住之>與&lt;, 故註解內或其他標籤屬性值內之&lt;img字樣不會被當成標籤
-    let reTag = String.raw`&lt;!--[\s\S]*?(?:-->|$)|&lt;([A-Za-z][^ \t\n\f\r/>]*)((?:[^>"']|"[^"]*"|'[^']*')*)>`
-
     //找屬性, attrs為標籤名稱之後的屬性字串, 回傳第一個名稱(不分大小寫, 須完整相等)為name者{value: 屬性值, index: 該屬性(含名稱, 等號與值)於attrs之起點, length: 其長度}, 無此屬性回傳null
     //  屬性值可為雙引號, 單引號或無引號(至空白或>為止, 含/與=), 可含>與另一種引號; 屬性不帶值時value為空字串; 空白只認html之空白字元(不含U+00A0), 與html解析器一致
     let findAttr = (attrs, name) => {
@@ -349,12 +351,12 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
     }
 
     //取圖表名, 只取「圖n」「表n」所在之文字: 圖片與圖題寫在同一行時, 有src之&lt;img>須先移除, 否則html2str會將其轉為「alt [src]」併入圖表名, 使圖表名對不上內文之{圖表名}
-    //  以註解或標籤為單位由左而右掃描(屬性值可含&lt;與>), 故註解內或其他標籤屬性值內的「&lt;img」字樣不會被當成圖片; 移除圖片後留下之無文字連結(&lt;a href>&lt;img>&lt;/a>)亦移除, 否則html2str會輸出其href
+    //  以註解或標籤為單位由左而右掃描(replaceTags, 屬性值可含&lt;與>), 故註解內或其他標籤屬性值內的「&lt;img」字樣不會被當成圖片; 移除圖片後留下之無文字連結(&lt;a href>&lt;img>&lt;/a>)亦移除, 否則html2str會輸出其href
     //  無src(含src為空)之&lt;img>維持原狀(html2str僅輸出alt), 沒有移除任何圖片時該行與修正前完全相同; 有移除圖片時, 若轉為純文字後已不含「圖n」(原本只在被移除之img屬性或其他標籤之屬性內)則非圖題, 回傳null不登記, 避免以空名稱或他字覆寫真正之圖題
     let getItemName = async (v, type) => {
         let rm = false
-        let t = v.replace(new RegExp(reTag, 'g'), (m, name, attrs) => {
-            if (name !== undefined &amp;&amp; name.toLowerCase() === 'img' &amp;&amp; getAttr(attrs, 'src')) {
+        let t = replaceTags(v, (m, name, attrs) => {
+            if (name.toLowerCase() === 'img' &amp;&amp; getAttr(attrs, 'src')) {
                 rm = true
                 return '\u0001' //以記號標示被移除之圖片位置, 供下方判斷連結是否因此變空
             }
@@ -362,8 +364,7 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
         })
         if (rm) {
             //連結之內容只剩空白, 標籤, 註解與被移除之圖片(至少一個)時, 連結一併移除; 原本就沒有文字之連結(與圖片無關者)不動
-            let sk = String.raw`[ \t\n\f\r]|&lt;!--[\s\S]*?-->|&lt;\/?[A-Za-z](?:[^>"']|"[^"]*"|'[^']*')*>`
-            t = t.replace(new RegExp(String.raw`&lt;a(?:[ \t\n\f\r](?:[^>"']|"[^"]*"|'[^']*')*)?>(?:${sk})*\u0001(?:${sk}|\u0001)*&lt;\/a[ \t\n\f\r]*>`, 'gi'), '')
+            t = removeEmptyLinks(t, '\u0001')
             t = t.replaceAll('\u0001', '')
         }
         t = await html2str(t)
@@ -405,7 +406,7 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
         })
         let txt = box.textContent.replace(/ {2,}/g, ' ') //相鄰文字節點各自折疊後可能留下連續空白
         window.close()
-        return uniq(txt.match(/\{[^{}\n]*[^{}\s][^{}\n]*\}/g) || [])
+        return uniq(filter(txt.match(/\{[^{}\n]*\}/g), (m) => /[^{}\s]/.test(m))) //大括號內只有空白者不算; 分兩步判定, 單一樣式於未閉合之{後文字長時耗時成平方
     }
 
     let cvItemNum = async(md, type) => {
@@ -451,9 +452,11 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
     //本機圖片引用: md語法圖(image token)與原始&lt;img>標籤(html token, cvPicRef)皆於walkTokens只登記並暫以佔位符取代src, 待md2html完成後再依imgConvertToBase64一次寫入(fillImgs)
     //  why 佔位符: ①DOMPurify會移除值為Windows絕對路徑(C:\...)之src(視為未知通訊協定), 絕對路徑只能於清洗之後寫入; ②圖片之data URL不經marked, DOMPurify與jsdom, 其堆積不隨圖片總量放大(清洗後堆積約為html字元數之35倍)
     //  路徑一律以md所在資料夾解析(絕對路徑照用), 同一檔共用一個佔位符; 空值, 具通訊協定(https:, data:, file:等), 協定相對(//)與錨點(#)者非本機圖, 維持原值不處理
+    //  引用內之{title}於解析路徑之前先取代(md轉出內容之其餘{title}於其後由cvOut取代); 是否為本機圖以所寫之引用判定, 故來源檔名以#起首者(#a.md之{title}.png)仍為本機圖
     //  有imgFdLimit時: 不允許之引用亦給佔位符(fpsImg之值為null), 使其於輸出中現形而由chkImgFdLimit計數並拒絕(否則file:等之src被清洗移除後靜默消失)
     let phImg = '' //佔位符前綴, 讀入md後決定
     let fpsImg = [] //已登記之圖片絕對路徑, 佔位符之編號即其索引; null為imgFdLimit不允許之引用
+    let refsImg = [] //各編號首次登記時之引用文字({title}已取代), 供resetRefs還原
     let kpFpImg = {} //絕對路徑對應之編號
 
     //imgFdLimit之本機圖判定: 先以字串判定, 不合者不存取檔案系統(避免對網路分享發出連線): \\起首(UNC, 裝置命名空間與\\?\寫法)及與限定夾不同根(其他磁碟)者不允許;
@@ -470,35 +473,39 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
         }
     }
 
-    let regRefused = () => {
+    let regRefused = (ref) => {
         fpsImg.push(null)
+        refsImg.push(ref)
         return `${phImg}${size(fpsImg) - 1}`
     }
 
     let regImg = (ref) => {
-        if (!isestr(ref) || /^(?:[A-Za-z][A-Za-z0-9+.-]+:|\/\/|#)/.test(ref)) { //協定至少2字元, 故磁碟代號(C:\)不誤判為協定
-            if (imgFdLimit !== null &amp;&amp; isestr(ref) &amp;&amp; !isNoAccessSrc(ref)) {
-                return regRefused()
+        let isLocal = isestr(ref) &amp;&amp; !/^(?:[A-Za-z][A-Za-z0-9+.-]+:|\/\/|#)/.test(ref) //協定至少2字元, 故磁碟代號(C:\)不誤判為協定
+        ref = replace(ref, '{title}', nameIn)
+        if (!isLocal) {
+            if (imgFdLimit !== null &amp;&amp; !isNoAccessSrc(ref)) {
+                return regRefused(ref)
             }
             return null
         }
         let fp = path.resolve(fdIn, ref)
         if (imgFdLimit !== null &amp;&amp; !isInImgFd(ref, fp)) {
-            return regRefused()
+            return regRefused(ref)
         }
         if (kpFpImg[fp] === undefined) {
             kpFpImg[fp] = size(fpsImg)
             fpsImg.push(fp)
+            refsImg.push(ref)
         }
         return `${phImg}${kpFpImg[fp]}`
     }
 
     //原始&lt;img>標籤之src: 於walkTokens對html token(區塊與行內)之text呼叫, 故程式碼區塊與行內程式碼(非html token)內之文字不處理
-    //  以getItemName同一掃描式(reTag)逐標籤處理, 一段文字可有任意多個&lt;img>(不分行, 標籤屬性可跨行); 只處理&lt;img>標籤(不分大小寫)之src屬性, 屬性名稱須完整相等(data-src, 他標籤之src皆不是, 註解內之&lt;img>亦不處理)
+    //  以getItemName同一掃描函數(replaceTags)逐標籤處理, 一段文字可有任意多個&lt;img>(不分行, 標籤屬性可跨行); 只處理&lt;img>標籤(不分大小寫)之src屬性, 屬性名稱須完整相等(data-src, 他標籤之src皆不是, 註解內之&lt;img>亦不處理)
     //  src值可為雙引號, 單引號或無引號(依html解析器規則, 見findAttr), 同一標籤有多個src時只取第一個(與html解析器一致); 本機圖整個src屬性改寫為src="佔位符"(一律雙引號), 之後與md語法圖同一流程由fillImgs填入; 非本機圖, 空值與無src者原樣保留
     let cvPicRef = (html) => {
-        return html.replace(new RegExp(reTag, 'g'), (m, name, attrs) => {
-            if (name === undefined || name.toLowerCase() !== 'img') {
+        return replaceTags(html, (m, name, attrs) => {
+            if (name.toLowerCase() !== 'img') {
                 return m
             }
             let a = findAttr(attrs, 'src')
@@ -510,6 +517,14 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
                 return m
             }
             return `&lt;${name}${attrs.slice(0, a.index)}src="${ph}"${attrs.slice(a.index + a.length)}>`
+        })
+    }
+
+    //未成為src屬性之佔位符還原為原引用: 畸形之引號可使原始碼中之&lt;img>落在他標籤之屬性值內(其引號於輸出為&amp;quot;), 該處不是圖片, 不得留下佔位符
+    //  還原之文字須受imgFdLimit檢查(如落在srcset內), 故於檢查之前呼叫; 引用文字原即屬性值之寫法, 只逸出"與&lt;, >
+    let resetRefs = (h) => {
+        return h.replace(new RegExp(`src="${phImg}\\d+"|${phImg}(\\d+)`, 'g'), (m, i) => {
+            return i === undefined ? m : refsImg[i].replaceAll('"', '&amp;quot;').replaceAll('&lt;', '&amp;lt;').replaceAll('>', '&amp;gt;')
         })
     }
 
@@ -764,7 +779,9 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
     // }
 
     //title, 來源檔名(不含副檔名)經HTML逸出(&amp; &lt; > " ' 與`轉為數字字元參照, 任何解碼器皆認得; 其餘字元含中文原樣保留), 使檔名不能成為標籤或屬性, &amp;lt;等字面亦不被解碼
-    let title = htmlEncode(getFileTrueName(fpIn), { onlySymbols: true })
+    //  nameIn為未逸出之檔名, 只供圖片引用解析路徑
+    let nameIn = getFileTrueName(fpIn)
+    let title = htmlEncode(nameIn, { onlySymbols: true })
     // console.log('title', title)
 
     //md
@@ -782,8 +799,8 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
     md = await cvItemNum(md, '表')
     // console.log(md)
 
-    //phImg, 佔位符不得與md、模板或標題({title}之值)內文字重複
-    phImg = 'wmd2htmlimg'
+    //phImg, 佔位符每次轉換隨機產生, 使md與模板無從預先寫出同形文字(含取代{title}或解碼字元參照之後才成形者); 且不得與md、模板或標題({title}之值)內文字重複
+    phImg = `wmd2htmlimg${genID()}`
     while (md.includes(phImg) || htmlTemp.includes(phImg) || title.includes(phImg)) {
         phImg += 'x'
     }
@@ -850,7 +867,7 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
     }
 
     //h, md轉出內容先做完全部字串取代, 再原樣接入模板之各{html}處: 使imgFdLimit檢查之內容即寫入輸出之內容(R-IMGFD-01)
-    mdh = cvOut(mdh)
+    mdh = resetRefs(cvOut(mdh))
     let h = join(map(split(htmlTemp, '{html}'), (s) => cvOut(s)), mdh)
     // h = replace(h, '{fontFamilies}', fontFamilies)
     // h = replace(h, '{fontSizeDef}', fontSizeDef)
@@ -941,7 +958,7 @@ export default WMd2html
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Mon Dec 28 2026 23:27:01 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Tue Dec 29 2026 17:18:56 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
