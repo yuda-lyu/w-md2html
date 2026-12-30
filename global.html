@@ -29,7 +29,7 @@
 <nav >
     
     
-    <h2><a href="index.html">Home</a></h2><h3>Global</h3><ul><li><a href="global.html#WMd2html">WMd2html</a></li><li><a href="global.html#md2html">md2html</a></li></ul>
+    <h2><a href="index.html">Home</a></h2><h3>Global</h3><ul><li><a href="global.html#WMd2html">WMd2html</a></li><li><a href="global.html#getImgRefs">getImgRefs</a></li><li><a href="global.html#md2html">md2html</a></li></ul>
     
 </nav>
 
@@ -141,7 +141,8 @@
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>Markdown檔轉Html檔</p>
-<p>樣式類選項(opt.tableBorderColor至opt.imgWidthMax)之值寫入<style>或圖片之style屬性：給了而不合各鍵所列格式者改用預設(不reject)，undefined與null視為未給。下列之空白(fontFamilies除外)僅指tab、換行(LF、FF、CR)與半形空格；顏色、字型大小、對齊與最大寬度之字串可加!important</p></li></ul></dd>
+<p>樣式類選項(opt.tableBorderColor至opt.imgWidthMax)之值寫入<style>或圖片之style屬性：給了而不合各鍵所列格式者改用預設(不reject)，undefined與null視為未給。下列之空白(fontFamilies除外)僅指tab、換行(LF、FF、CR)與半形空格；顏色、字型大小、對齊與最大寬度之字串可加!important</p>
+<p>只須得知md引用哪些圖片而不轉檔者，用WMd2html.getImgRefs(md, opt)，見getImgRefs</p></li></ul></dd>
     
 
     
@@ -1589,6 +1590,442 @@
 
     
 
+    <h4 class="name" id="getImgRefs"><span class="type-signature type-signature-async">(async) </span>getImgRefs<span class="signature">(md, opt<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Promise}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>列出Markdown內容實際引用之圖片</p>
+<p>供轉檔前得知須備妥哪些圖檔(例如送往遠端轉檔時須夾帶者)。判讀與WMd2html轉檔時相同(同一段程式)：含md語法圖與原始<img>標籤之src，為圖表編號取代之後者；程式碼、註解、數學式、未被引用之註腳與清洗時移除之元素內之同形文字不算，src為空者亦不算。不讀取圖檔、不寫檔、不連網，圖檔不存在者照列；opt.imgFdLimit之限制不在本函數</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="getImgRefs.mjs.html">getImgRefs.mjs</a>, <a href="getImgRefs.mjs.html#line52">line 52</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-examples">Example</h5>
+    
+    <pre class="prettyprint"><code>import WMd2html from './src/WMd2html.mjs'
+//import getImgRefs from 'w-md2html/src/getImgRefs.mjs'
+//import WMd2html from 'w-md2html'
+
+async function test() {
+
+    let md = [
+        '![甲](pics/a.png)',
+        '',
+        '&lt;img src="{title}.png"> ![乙](https://example.com/b.png)',
+        '',
+        '`![丙](c.png)`',
+    ].join('\n')
+
+    let r = await WMd2html.getImgRefs(md, { fdIn: '/docs', title: 'report' })
+    console.log(r)
+    // => [
+    //   { ref: 'pics/a.png', path: '/docs/pics/a.png' },
+    //   { ref: '{title}.png', path: '/docs/report.png' },
+    //   { ref: 'https://example.com/b.png', path: '' }
+    // ]
+
+}
+test()
+    .catch((err) => {
+        console.log('catch', err)
+    })</code></pre>
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+        <th>Attributes</th>
+        
+
+        
+        <th>Default</th>
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>md</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入Markdown內容字串(不是檔案路徑)，非字串時reject 'invalid md: must be a string'</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>opt</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>{}</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入設定物件，預設{}。須為一般物件，給了而非一般物件(陣列、函數、原始值等)時reject 'invalid opt: must be a readable object'</p>
+                <h6>Properties</h6>
+                
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+        <th>Attributes</th>
+        
+
+        
+        <th>Default</th>
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>fdIn</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>process.cwd()</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入相對路徑之基準資料夾字串，即md檔所在資料夾，未給取目前工作目錄。給了須為非空且不含NUL字元之字串，否則reject 'invalid opt.fdIn: must be a non-empty string' 或 'invalid opt.fdIn: must not contain a NUL character'</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>title</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>null</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入取代引用內{title}之字串，轉檔時為來源檔名(不含副檔名)，未給或非字串者{title}照原樣保留</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>debug</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Boolean</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>false</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入是否輸出警告布林值，須恰為true才生效，預設false。opt.title給了而非字串時警告(不含傳入之值)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>funLog</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">function</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>null</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入警告輸出函數，格式為(msg, { fn, reason, key })=&gt;{}，僅debug為true時使用，未給則用console.warn</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+            </td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>回傳Promise，resolve回傳陣列，依輸出html之出現順序，各項為{ ref, path }，同一ref只列一次：ref為md內所寫之引用(字元參照與百分比編碼不解碼，查詢字串與錨點不移除，{title}未取代)；path為本機圖之絕對路徑({title}已取代，解析規則同WMd2html)，非本機圖(https:、data:等通訊協定，協定相對//與錨點#)為空字串。reject回傳Error物件(說明在message)</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">Promise</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
+            
+
+    
+
     <h4 class="name" id="md2html"><span class="type-signature type-signature-async">(async) </span>md2html<span class="signature">(md, opt<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Promise}</span></h4>
 
     
@@ -1608,7 +2045,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="md2html.mjs.html">md2html.mjs</a>, <a href="md2html.mjs.html#line403">line 403</a>
+        <a href="md2html.mjs.html">md2html.mjs</a>, <a href="md2html.mjs.html#line423">line 423</a>
     </li></ul></dd>
     
 
@@ -2949,7 +3386,7 @@
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 30 2026 02:45:05 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 30 2026 17:18:32 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

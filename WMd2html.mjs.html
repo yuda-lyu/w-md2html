@@ -29,7 +29,7 @@
 <nav >
     
     
-    <h2><a href="index.html">Home</a></h2><h3>Global</h3><ul><li><a href="global.html#WMd2html">WMd2html</a></li><li><a href="global.html#md2html">md2html</a></li></ul>
+    <h2><a href="index.html">Home</a></h2><h3>Global</h3><ul><li><a href="global.html#WMd2html">WMd2html</a></li><li><a href="global.html#getImgRefs">getImgRefs</a></li><li><a href="global.html#md2html">md2html</a></li></ul>
     
 </nav>
 
@@ -60,8 +60,6 @@ import isbol from 'wsemi/src/isbol.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
 import replace from 'wsemi/src/replace.mjs'
-import html2str from 'wsemi/src/html2str.mjs'
-import pmSeries from 'wsemi/src/pmSeries.mjs'
 import getFileTrueName from 'wsemi/src/getFileTrueName.mjs'
 import getPathParent from 'wsemi/src/getPathParent.mjs'
 import fsIsFile from 'wsemi/src/fsIsFile.mjs'
@@ -69,10 +67,10 @@ import getOptReader from 'wsemi/src/getOptReader.mjs'
 import chkPath from 'wsemi/src/chkPath.mjs'
 import htmlEncode from 'wsemi/src/htmlEncode.mjs'
 import isPathInside from 'wsemi/src/isPathInside.mjs'
-import genID from 'wsemi/src/genID.mjs'
 import wi from 'w-image-proc/src/WImageProc.mjs'
 import md2html from './md2html.mjs'
-import { replaceTags, removeEmptyLinks } from './_htmlScan.mjs'
+import cvMd from './_cvMd.mjs'
+import getImgRefs from './getImgRefs.mjs'
 
 
 //轉給md2html之opt鍵(樣式類選項21鍵與debug、funLog): 由本函數以讀取器取原值(不檢測, 由md2html檢測與提示)後轉給, 不展開opt(展開會再讀一次存取器)
@@ -173,6 +171,8 @@ let getSrcsetUrls = (v) => {
  * Markdown檔轉Html檔
  *
  * 樣式類選項(opt.tableBorderColor至opt.imgWidthMax)之值寫入&lt;style>或圖片之style屬性：給了而不合各鍵所列格式者改用預設(不reject)，undefined與null視為未給。下列之空白(fontFamilies除外)僅指tab、換行(LF、FF、CR)與半形空格；顏色、字型大小、對齊與最大寬度之字串可加!important
+ *
+ * 只須得知md引用哪些圖片而不轉檔者，用WMd2html.getImgRefs(md, opt)，見getImgRefs
  *
  * @param {String} fpIn 輸入來源Markdown檔位置字串，不存在(含非字串)時reject 'fpIn does not exist'(訊息不帶路徑)；為符號連結者跟進，標題與圖片相對路徑以傳入之路徑為準
  * @param {String} fpOut 輸入轉出Html檔位置字串。須為可寫入之檔案路徑字串(不含NUL字元，不以分隔字元結尾，不為根、'.'、'..')，否則於任何轉換之前reject，訊息為 'invalid fpOut: must be a non-empty string'、'invalid fpOut: must not contain a NUL character' 或 'invalid fpOut: must be a file path'(不含傳入之值)；有給funProcFpOut時此處仍須有效，funProcFpOut回傳之路徑則不另檢查
@@ -330,52 +330,6 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
         return pretitle
     }
 
-    //找屬性, attrs為標籤名稱之後的屬性字串, 回傳第一個名稱(不分大小寫, 須完整相等)為name者{value: 屬性值, index: 該屬性(含名稱, 等號與值)於attrs之起點, length: 其長度}, 無此屬性回傳null
-    //  屬性值可為雙引號, 單引號或無引號(至空白或>為止, 含/與=), 可含>與另一種引號; 屬性不帶值時value為空字串; 空白只認html之空白字元(不含U+00A0), 與html解析器一致
-    let findAttr = (attrs, name) => {
-        let reAttr = /([^ \t\n\f\r"'&lt;>/=]+)(?:[ \t\n\f\r]*=[ \t\n\f\r]*(?:"([^"]*)"|'([^']*)'|([^ \t\n\f\r>]+)))?/g
-        let m = reAttr.exec(attrs)
-        while (m !== null) {
-            if (m[1].toLowerCase() === name) {
-                return { value: m[2] ?? m[3] ?? m[4] ?? '', index: m.index, length: m[0].length }
-            }
-            m = reAttr.exec(attrs)
-        }
-        return null
-    }
-
-    //取屬性值, 無此屬性回傳null, 屬性不帶值回傳空字串
-    let getAttr = (attrs, name) => {
-        let a = findAttr(attrs, name)
-        return a === null ? null : a.value
-    }
-
-    //取圖表名, 只取「圖n」「表n」所在之文字: 圖片與圖題寫在同一行時, 有src之&lt;img>須先移除, 否則html2str會將其轉為「alt [src]」併入圖表名, 使圖表名對不上內文之{圖表名}
-    //  以註解或標籤為單位由左而右掃描(replaceTags, 屬性值可含&lt;與>), 故註解內或其他標籤屬性值內的「&lt;img」字樣不會被當成圖片; 移除圖片後留下之無文字連結(&lt;a href>&lt;img>&lt;/a>)亦移除, 否則html2str會輸出其href
-    //  無src(含src為空)之&lt;img>維持原狀(html2str僅輸出alt), 沒有移除任何圖片時該行與修正前完全相同; 有移除圖片時, 若轉為純文字後已不含「圖n」(原本只在被移除之img屬性或其他標籤之屬性內)則非圖題, 回傳null不登記, 避免以空名稱或他字覆寫真正之圖題
-    let getItemName = async (v, type) => {
-        let rm = false
-        let t = replaceTags(v, (m, name, attrs) => {
-            if (name.toLowerCase() === 'img' &amp;&amp; getAttr(attrs, 'src')) {
-                rm = true
-                return '\u0001' //以記號標示被移除之圖片位置, 供下方判斷連結是否因此變空
-            }
-            return m
-        })
-        if (rm) {
-            //連結之內容只剩空白, 標籤, 註解與被移除之圖片(至少一個)時, 連結一併移除; 原本就沒有文字之連結(與圖片無關者)不動
-            t = removeEmptyLinks(t, '\u0001')
-            t = t.replaceAll('\u0001', '')
-        }
-        t = await html2str(t)
-        if (rm &amp;&amp; t.indexOf(`${type}n`) &lt; 0) {
-            return null
-        }
-        t = replace(t, `${type}n`, '')
-        t = trim(t)
-        return `{${t}}`
-    }
-
     //取得輸出(最終html)之可見文字中仍殘留之{…}(即圖表編號與模板符號取代後仍對不上任何圖表名者): 以渲染後之html為準, 移除程式碼(code, pre)、數學式(math, katex)、style與script後, 於區塊邊界以換行分隔之文字取出
     //  文字節點內之空白(含軟換行)依html規則視為單一空白; 被移除之元素與區塊邊界以換行取代, 故不會拼出原文不存在之字串, 也不會將跨越程式碼或區塊之大括號視為一對
     //  屬性值(alt, title, href)不是可見文字不檢查; 逸出之大括號在輸出中是可見文字故會列出; math與katex: KaTeX同時輸出MathML與顯示層(後者含字面之大括號, 如\{x\}); style: 其內容不是可見文字, 折疊空白後套件自身之樣式與自訂模板(htmlTemp)內之style皆可能出現單行之{…}; script: 使用者內容中者已於md2html清洗時移除, 自訂模板(htmlTemp)中者仍在
@@ -409,52 +363,10 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
         return uniq(filter(txt.match(/\{[^{}\n]*\}/g), (m) => /[^{}\s]/.test(m))) //大括號內只有空白者不算; 分兩步判定, 單一樣式於未閉合之{後文字長時耗時成平方
     }
 
-    let cvItemNum = async(md, type) => {
-        let s = split(md, '\n') //不能用sep避免md內手動分行消失
-        let i = 0
-        let rs = []
-        let kp = {}
-        await pmSeries(s, async (v) => {
-            let vv = v
-            if (v.indexOf(`${type}n`) >= 0) {
-                i++
-
-                //圖表編號
-                let nn = `${type}${i}`
-
-                //更新成圖表編號
-                vv = replace(v, `${type}n`, nn)
-
-                //儲存圖表名對應之圖表編號
-                let t = await getItemName(v, type)
-                if (t !== null) {
-                    kp[t] = nn
-                }
-                // console.log(t, '-->', kp[t])
-
-            }
-
-            //儲存圖表編號
-            rs.push(vv)
-
-        })
-
-        //取代圖表名為對應圖表編號
-        let h = join(rs, '\n')
-        each(kp, (v, k) => {
-            // h = replace(h, k, v)
-            h = h.replaceAll(k, v)
-        })
-
-        return h
-    }
-
-    //本機圖片引用: md語法圖(image token)與原始&lt;img>標籤(html token, cvPicRef)皆於walkTokens只登記並暫以佔位符取代src, 待md2html完成後再依imgConvertToBase64一次寫入(fillImgs)
-    //  why 佔位符: ①DOMPurify會移除值為Windows絕對路徑(C:\...)之src(視為未知通訊協定), 絕對路徑只能於清洗之後寫入; ②圖片之data URL不經marked, DOMPurify與jsdom, 其堆積不隨圖片總量放大(清洗後堆積約為html字元數之35倍)
-    //  路徑一律以md所在資料夾解析(絕對路徑照用), 同一檔共用一個佔位符; 空值, 具通訊協定(https:, data:, file:等), 協定相對(//)與錨點(#)者非本機圖, 維持原值不處理
-    //  引用內之{title}於解析路徑之前先取代(md轉出內容之其餘{title}於其後由cvOut取代); 是否為本機圖以所寫之引用判定, 故來源檔名以#起首者(#a.md之{title}.png)仍為本機圖
+    //本機圖片引用: 於cvMd內逐一登記並暫以佔位符取代src, 待md2html完成後再依imgConvertToBase64一次寫入(fillImgs)
+    //  同一檔共用一個佔位符; 空值, 具通訊協定(https:, data:, file:等), 協定相對(//)與錨點(#)者非本機圖, 維持原值不處理
     //  有imgFdLimit時: 不允許之引用亦給佔位符(fpsImg之值為null), 使其於輸出中現形而由chkImgFdLimit計數並拒絕(否則file:等之src被清洗移除後靜默消失)
-    let phImg = '' //佔位符前綴, 讀入md後決定
+    let phImg = '' //佔位符前綴, 由cvMd決定
     let fpsImg = [] //已登記之圖片絕對路徑, 佔位符之編號即其索引; null為imgFdLimit不允許之引用
     let refsImg = [] //各編號首次登記時之引用文字({title}已取代), 供resetRefs還原
     let kpFpImg = {} //絕對路徑對應之編號
@@ -473,51 +385,24 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
         }
     }
 
-    let regRefused = (ref) => {
-        fpsImg.push(null)
-        refsImg.push(ref)
-        return `${phImg}${size(fpsImg) - 1}`
+    let regRefused = (text) => {
+        refsImg.push(text)
+        return fpsImg.push(null) - 1
     }
 
-    let regImg = (ref) => {
-        let isLocal = isestr(ref) &amp;&amp; !/^(?:[A-Za-z][A-Za-z0-9+.-]+:|\/\/|#)/.test(ref) //協定至少2字元, 故磁碟代號(C:\)不誤判為協定
-        ref = replace(ref, '{title}', nameIn)
-        if (!isLocal) {
-            if (imgFdLimit !== null &amp;&amp; !isNoAccessSrc(ref)) {
-                return regRefused(ref)
-            }
-            return null
+    let regImg = ({ text, fp }) => {
+        if (fp === '') {
+            return imgFdLimit !== null &amp;&amp; !isNoAccessSrc(text) ? regRefused(text) : null
         }
-        let fp = path.resolve(fdIn, ref)
-        if (imgFdLimit !== null &amp;&amp; !isInImgFd(ref, fp)) {
-            return regRefused(ref)
+        if (imgFdLimit !== null &amp;&amp; !isInImgFd(text, fp)) {
+            return regRefused(text)
         }
         if (kpFpImg[fp] === undefined) {
             kpFpImg[fp] = size(fpsImg)
             fpsImg.push(fp)
-            refsImg.push(ref)
+            refsImg.push(text)
         }
-        return `${phImg}${kpFpImg[fp]}`
-    }
-
-    //原始&lt;img>標籤之src: 於walkTokens對html token(區塊與行內)之text呼叫, 故程式碼區塊與行內程式碼(非html token)內之文字不處理
-    //  以getItemName同一掃描函數(replaceTags)逐標籤處理, 一段文字可有任意多個&lt;img>(不分行, 標籤屬性可跨行); 只處理&lt;img>標籤(不分大小寫)之src屬性, 屬性名稱須完整相等(data-src, 他標籤之src皆不是, 註解內之&lt;img>亦不處理)
-    //  src值可為雙引號, 單引號或無引號(依html解析器規則, 見findAttr), 同一標籤有多個src時只取第一個(與html解析器一致); 本機圖整個src屬性改寫為src="佔位符"(一律雙引號), 之後與md語法圖同一流程由fillImgs填入; 非本機圖, 空值與無src者原樣保留
-    let cvPicRef = (html) => {
-        return replaceTags(html, (m, name, attrs) => {
-            if (name.toLowerCase() !== 'img') {
-                return m
-            }
-            let a = findAttr(attrs, 'src')
-            if (a === null) {
-                return m
-            }
-            let ph = regImg(a.value)
-            if (ph === null) {
-                return m
-            }
-            return `&lt;${name}${attrs.slice(0, a.index)}src="${ph}"${attrs.slice(a.index + a.length)}>`
-        })
+        return kpFpImg[fp]
     }
 
     //未成為src屬性之佔位符還原為原引用: 畸形之引號可使原始碼中之&lt;img>落在他標籤之屬性值內(其引號於輸出為&amp;quot;), 該處不是圖片, 不得留下佔位符
@@ -791,38 +676,10 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
     let pretitle = getPretitle(md)
     // console.log(fpIn, 'pretitle', pretitle)
 
-    //cvItemNum 圖
-    md = await cvItemNum(md, '圖')
-    // console.log(md)
-
-    //cvItemNum 表
-    md = await cvItemNum(md, '表')
-    // console.log(md)
-
-    //phImg, 佔位符每次轉換隨機產生, 使md與模板無從預先寫出同形文字(含取代{title}或解碼字元參照之後才成形者); 且不得與md、模板或標題({title}之值)內文字重複
-    phImg = `wmd2htmlimg${genID()}`
-    while (md.includes(phImg) || htmlTemp.includes(phImg) || title.includes(phImg)) {
-        phImg += 'x'
-    }
-
-    //walkTokens, md語法圖(image token)與原始&lt;img>(html token, 區塊與行內)皆於此登記
-    let walkTokens = (token) => {
-        if (token.type === 'image') {
-            let ph = regImg(token.href)
-            if (ph !== null) {
-                token.href = ph
-            }
-        }
-        else if (token.type === 'html') {
-            token.text = cvPicRef(token.text)
-        }
-    }
-
     //md2html (linkBlank/tableHorizontalAlignmentCenter及for=br/for=tab/display:none等DOM後處理皆於md2html內執行)
     let optMd = {
         linkBlank,
         tableHorizontalAlignmentCenter,
-        funWalkTokens: walkTokens,
         mergeStyle: true,
     }
     each(keysToMd2html, (key) => {
@@ -841,10 +698,13 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
             })
         }
     })
-    let rh = await md2html(md, optMd)
+
+    //cvMd, 圖表編號、登記圖片引用、解析與清洗
+    let r = await cvMd(md, { fdIn, nameIn, regImg, texts: [htmlTemp, title], optMd })
+    phImg = r.phImg
 
     //mdh
-    let mdh = get(rh, 'html', '')
+    let mdh = r.html
 
     // //check, 可能傳入markdown為空字串, 不能檢測報錯
     // if (!isestr(mdh)) {
@@ -943,6 +803,10 @@ async function WMd2html(fpIn, fpOut, opt = {}) {
 }
 
 
+//getImgRefs, 列出md實際引用之圖
+WMd2html.getImgRefs = getImgRefs
+
+
 export default WMd2html
 </code></pre>
         </article>
@@ -958,7 +822,7 @@ export default WMd2html
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 30 2026 02:45:05 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 30 2026 17:18:32 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
