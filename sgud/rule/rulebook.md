@@ -8,8 +8,8 @@
 
 | 檔 | 內容 | 條號或節 |
 |---|---|---|
-| `rulebook.md`(本檔) | 總說明、依賴與建置、範例、測試清單、已知限制、破壞性變更紀錄 | R-DEP-01、R-BUILD-01、R-EXAMPLE-01、R-TEST-01、〈已知限制〉、〈破壞性變更紀錄〉 |
-| `rulebook_image.md` | 圖表名引用、本機圖片佔位與內嵌、`opt.imgFdLimit` | R-FIGREF-01、R-IMGREF-01、R-IMGFD-01 |
+| `rulebook.md`(本檔) | 總說明、依賴與建置、範例、測試清單、已知限制、破壞性變更紀錄 | R-DEP-01、R-MARKED-01、R-BUILD-01、R-EXAMPLE-01、R-TEST-01、〈已知限制〉、〈破壞性變更紀錄〉 |
+| `rulebook_image.md` | 圖表名引用、本機圖片佔位與內嵌、列出圖片引用、圖片網址之保留、`opt.imgFdLimit` | R-FIGREF-01、R-IMGREF-01、R-IMGKEEP-01、R-IMGFD-01 |
 | `rulebook_style.md` | 第三方 CSS 版本、公式、換行與表格標記、行內 code 字級、樣式選項值 | R-CSS-01、R-KATEX-01、R-SYNTAX-01、R-TABLE-01、R-TABLE-02、R-CODEFONT-01、R-STYLEOPT-01、R-FONTSCALE-01 |
 | `rulebook_input.md` | 輸出之隔離、屬性值逸出、jsdom 依賴面、選項讀取、`<title>`、BOM、`fpOut`、reject 之形式、符號連結、掃描之線性時間 | R-SANITIZE-01、R-ATTR-01、R-JSDOM-01、R-OPTREAD-01、R-TITLE-01、R-BOM-01、R-FPOUT-01、R-REJECT-01、R-FILELINK-01、R-SCAN-01 |
 
@@ -21,6 +21,13 @@
 - 驗證指令:`npm view marked-katex-extension@<釘選版> peerDependencies`;於專案複本 `npm install --package-lock-only` 無 ERESOLVE;`npm view katex@<解析版> deprecated` 應為空.
 - 對應紀錄:根目錄 `marked-katex-extension與katex版本限制.txt`.
 - 複評(2026-11-09,katex 已有 0.19.1、無 deprecated):結論仍不升,待裁示.①marked-katex-extension 最新仍為 5.1.13,peer 仍 `katex >=0.16 <0.19`;②於複本改宣告 `^0.19.1`:無鎖檔解析 ERESOLVE(離開碼 1);有鎖檔第一次 `npm install` 僅警告 `ERESOLVE overriding peer dependency` 而成功並寫入違規鎖檔,其後任何 `npm install` 即 ERESOLVE(離開碼 1);③消費端安裝以 `npm pack` 之探測包實測:npm 不報錯,但把 katex 0.19.1 巢狀置於本套件之下、頂層提升 katex 0.18.10 供 marked-katex-extension 使用,即渲染(0.18.10)與 `katex.version` 組 CSS 網址(0.19.1)來自兩份 katex,正是 R-CSS-01 要避免之版本分裂;④執行期相容性無虞(0.19.1 隔離複本跑既有測試:僅 `reportTrue.html` 之 CSS 版號一行不同,正規化版號後逐字相同;新增之 R-KATEX-01 三條皆綠).能解之路徑:待 marked-katex-extension 放寬 peer;或改自寫 marked 擴充取代之(範圍擴大,須裁示);`overrides` 只對本套件自身之安裝有效,對消費端無效,不採.
+
+## R-MARKED-01 marked 升版時須以兩版對拍,不只看發布說明
+
+- 規則(2026-12-30,mh1990;marked 18.4.2 → 18.4.4):升版前後以同一份 `src` 對同一批輸入(示範、測試樣本、隨機組合)對拍,差異逐類對到發布說明;對不上者查明後寫入 README〈Breaking changes〉與 `test/unit-md2html-deps.test.mjs` 之〈marked:〉各案.
+- why:本套件註冊了行內與區塊擴充(公式、註腳),marked 之部分修正在有擴充時不生效,亦有只在有擴充時才出現之差異,單看發布說明或單跑 marked 皆看不出.
+- 18.4.4 之查明事項:①發布說明所列「清單項內圍欄程式碼之定位字元保留」於本套件不生效(有區塊擴充時仍先轉為空白),輸出不變;②未明寫於發布說明而有差者:清單項或引言列之後緊接未縮排之表格成為該項之文字(與 GFM 一致)、單欄之 `|---|` 後接 `---` 或 `===` 成為標題;③`_` 緊接 `*` 且其後為標點者(`x_*(a)*`)不成強調,只在有行內擴充時出現,為 marked 之缺陷,本套件不補救(README 已寫改法).下次升版時重驗③.
+- 未變慢:長重複輸入 12 種兩版耗時相當;`*…a*` 兩版皆約隨長度平方成長(4 萬字約 10 秒),屬 marked.
 
 ## R-BUILD-01 src 直接 import 之第三方 runtime 依賴須列為 Node 版 UMD 之 external
 
@@ -49,14 +56,16 @@
 
 | 測試檔 | 涵蓋 | 條數 |
 |---|---|---|
+| `test/unit-getImgRefs.test.mjs` | 列出圖片引用(R-IMGREF-01 ⑤⑥):回傳之內容與順序、以 `WMd2html` 之實際輸出或缺圖清單為基準之逐案與隨機對照、輸入檢測、不存取檔案系統(2026-12-30) | 36 |
+| `test/unit-imgKeep.test.mjs` | 含標籤字樣之圖片網址於清洗時保留(R-IMGKEEP-01):解碼後同原 SVG、原可收者不改、危險協定照舊移除、共用清洗器不受影響、耗時(2026-12-30) | 14 |
 | `test/unit-imgPath.test.mjs` | 本機圖片引用:路徑模式、缺圖 reject、base64 總量上限、原始 `<img>` 之 `src` 屬性解析、引用內之 `{title}`、內部佔位符(R-IMGREF-01;後二者 2026-12-29) | 54(+1 pending) |
-| `test/unit-htmlScan.test.mjs` | `src/_htmlScan.mjs` 之兩函數與所等同之正規表示式逐一比對(固定案、隨機 30,000 組)、長輸入之耗時(R-SCAN-01;2026-12-29) | 9 |
+| `test/unit-htmlScan.test.mjs` | `src/_htmlScan.mjs`:標籤界線與屬性之切法(隨機標籤 10,000 組同 jsdom;2026-12-30)、`replaceTags` 與 `removeEmptyLinks` 對照測試內之正規表示式(固定案、隨機 30,000 組)、長輸入之耗時(R-SCAN-01) | 12 |
 | `test/unit-scale.test.mjs` | 經 `md2html`、`WMd2html` 之長輸入與大表格之耗時(R-SCAN-01;2026-12-29) | 10 |
 | `test/md2html.test.mjs` | DOM 後處理(display:none、data-for=br/tab、逐欄樣式、linkBlank、表格置中) 13 條;表格標記擴充 36 條(2026-12-28 補 1 條:`data-merge-v` 超出欄數者;R-TABLE-01、R-CODEFONT-01:行內 code 字級 8、逐欄樣式依邏輯欄 5、合併儲存格 22);圖片屬性值逸出 7 條(R-ATTR-01;2026-12-14 補 1 條審計輸入:alt 與 title 皆含雙引號且其後有文字) | 56 |
 | `test/genNumForPicAndTab.test.mjs` | 圖表自動編號與交叉引用 | 4 |
-| `test/unit-genNumRefs.test.mjs` | 圖表名取法(單行/多行)與未解析引用警告(R-FIGREF-01) | 17 |
+| `test/unit-genNumRefs.test.mjs` | 圖表名取法(單行/多行)與未解析引用警告(R-FIGREF-01) | 18 |
 | `test/WMd2html.test.mjs` | report.md 全文逐字比對 `test/reportTrue.html`(現狀指紋;4.1.3、4.1.4 為表格標記之範例,與 `examples/ex-md2html.html` 同步,R-EXAMPLE-01) | 1 |
-| `test/unit-md2html-deps.test.mjs` | 依賴契約:KaTeX(CSS 版本、行內、區塊、nonStandard、throwOnError、含中文與字型外符號之公式不因 strict 變錯誤呈現,見 R-KATEX-01)、highlight(已知/未知/未指定語言)、footnote 屬性、marked renderer 與 async walkTokens、DOMPurify(on*、script/iframe、javascript:、`<style>` 移除與其邊界,見 R-SANITIZE-01)、WMd2html(CSS、`<style>` 移除、Footnotes 標題隱藏、圖片轉 base64) | 26 |
+| `test/unit-md2html-deps.test.mjs` | 依賴契約:KaTeX(CSS 版本、行內、區塊、nonStandard、throwOnError、含中文與字型外符號之公式不因 strict 變錯誤呈現,見 R-KATEX-01)、highlight(已知/未知/未指定語言)、footnote 屬性、marked renderer 與 async walkTokens、DOMPurify(on*、script/iframe、javascript:、`<style>` 移除與其邊界,見 R-SANITIZE-01)、WMd2html(CSS、`<style>` 移除、Footnotes 標題隱藏、圖片轉 base64)、marked 之解讀(表格、網址、強調、刪除線、清單;R-MARKED-01,2026-12-30) | 37 |
 | `test/unit-md2html-jsdom.test.mjs` | jsdom 依賴契約(R-JSDOM-01):table 置中時 style 宣告不改寫與 display 覆寫、預設選項下建構子回傳即完整解析、rowSpan/colSpan 夾限、含 script/外部資源之模板之未解析引用警告、宣告主版號與已安裝一致、1000 層巢狀;連續轉換之記憶體可回收(2026-12-28,⑨) | 29 |
 | `test/unit-imgFdLimit.test.mjs` | `opt.imgFdLimit` 限定輸出中可載入資源之來源(R-IMGFD-01):無效值與讀取拋錯、非一般物件之 opt、未給時行為不變、允許之引用(夾內本機圖、`data:`、空值、錨點)、拒絕之引用(兩模式;不存取網路分享與其他磁碟)、原始碼掃描不到而由輸出 DOM 抓到之寫法、`<img>` 之 src 以外之參照(各屬性與 CSS)、佔位符與屬性值之邊界、時機與訊息、junction 實體位置判定、md 圖屬性值不成為元素(R-ATTR-01);2026-12-14 起另有純空白與含 NUL 之固定訊息、相對路徑與含空白之路徑照常收下(`rd.strictPath`);以取代後之最終內容為準、先於未解析引用之警告(2026-12-28,規則④⑤);引用內之 `{title}`、落在屬性值內之引用(2026-12-29) | 192 |
 | `test/unit-styleOpt.test.mjs` | 樣式類選項值之格式(R-STYLEOPT-01);`imgWidthMax` 之有限性與 `-0`(2026-12-28);尺寸字串之數值部分須有限(2026-12-29) | 58 |
@@ -67,7 +76,7 @@
 | `test/unit-WMd2html-out.test.mjs` | `<title>` 逸出(R-TITLE-01)與未解析引用警告之輸出通道(R-FIGREF-01:預設只印筆數、`funLog`、拋錯／rejection／自設 `Symbol.toStringTag` 之 Promise／`then` 拋錯皆忽略、檢查失敗路徑);`funProcFpOut` 之回傳值(sync、Promise、thenable、reject;R-FPOUT-01、R-REJECT-01,2026-12-28) | 39 |
 | `test/unit-fileLink.test.mjs` | 輸入檔與圖片檔為符號連結(R-FILELINK-01):標題與相對路徑之基準、兩模式、與 `imgFdLimit` 併用、指向不存在處或資料夾者;建不出檔案連結之環境以 `fs` 之替身代之 | 7 |
 
-- 指令:`npm test`(2026-12-29 修正輪 mh1837 後為 706 passing、1 pending、0 failing[基準 666;新增案見上表];2026-12-28 修正輪 md1740 後為 664 passing、1 pending、0 failing[基準 636;新增案見上表];2026-12-14 修正輪[排程第 1035、1090 f、374、1146 項]後為 635 passing、1 pending、0 failing[基準 578;新增 57 案:`unit-inputGuard` 31、`unit-cellCodeFont` 15、`unit-styleOptNum` +7、`unit-imgFdLimit` +3、`md2html.test` +1;pending 同前,為 `unit-imgPath` 路徑含 `"` 之案];2026-12-12 修正輪[排程第 1090 項]後為 578 passing、1 pending、0 failing,連跑兩次相同[基準 411;外審前 562;外審後補 9 案為 571,即 `unit-styleOptNum` 6、`unit-optReader` 2、`unit-WMd2html-out` 1;機械變異存活補 7 案為 578,皆在 `unit-styleOptNum`];該輪新增或修改之六檔共 267 案,對 HEAD 修前版 134 紅/133 綠[綠者為對照案與行為保持案];2026-12-11 樣式類選項值之格式限制後為 411 passing、1 pending[`unit-styleOpt` 56];同日稍早 `opt.imgFdLimit` 擴及全部可載入資源之參照與屬性值逸出後為 342 passing、1 pending[`unit-imgFdLimit` 168、`md2html.test` 54;R-IMGFD-01、R-ATTR-01];同日稍早 `unit-imgFdLimit` 114 條時為 282 passing、1 pending;2026-11-14 jsdom 30.1.3 → 31.0.0 升版與 R-JSDOM-01 新增 27 條後為 168 passing、1 pending,升版前後既有 141 條皆綠[修前 jsdom 30.1.3 與升版後 31.0.0 配未調適 src 各為 141 passing、1 pending、0 failing];2026-11-09 之 R-KATEX-01 新增 3 條後為 141 passing、1 pending[見 state.md];同日稍早為 138 passing、1 pending,其中 `md2html.test.mjs` 48 條[13+35];2026-10-31 為 103 passing、1 pending,其中 `unit-imgPath` 45 條、其餘各檔合計 58 條[13+4+17+1+23];2026-10-29 為 76 passing、1 pending[`unit-imgPath` 之 `"` 路徑,Windows 無法建檔],加 `unit-imgPath` 21 條;2026-10-25 為 58 passing;2026-10-11 為 41,加 `unit-genNumRefs` 17 條).`test/report.md` 第 140 行標題含正文 `{n}`,`test/WMd2html.test.mjs` 轉換時會多印一行警告(屬實:該 `{n}` 對不上任何圖表名),不影響逐字比對.
+- 指令:`npm test`(2026-12-30 修正輪 mh1990 後為 771 passing、1 pending、0 failing[基準 706;新增案見上表];2026-12-29 修正輪 mh1837 後為 706 passing、1 pending、0 failing[基準 666;新增案見上表];2026-12-28 修正輪 md1740 後為 664 passing、1 pending、0 failing[基準 636;新增案見上表];2026-12-14 修正輪[排程第 1035、1090 f、374、1146 項]後為 635 passing、1 pending、0 failing[基準 578;新增 57 案:`unit-inputGuard` 31、`unit-cellCodeFont` 15、`unit-styleOptNum` +7、`unit-imgFdLimit` +3、`md2html.test` +1;pending 同前,為 `unit-imgPath` 路徑含 `"` 之案];2026-12-12 修正輪[排程第 1090 項]後為 578 passing、1 pending、0 failing,連跑兩次相同[基準 411;外審前 562;外審後補 9 案為 571,即 `unit-styleOptNum` 6、`unit-optReader` 2、`unit-WMd2html-out` 1;機械變異存活補 7 案為 578,皆在 `unit-styleOptNum`];該輪新增或修改之六檔共 267 案,對 HEAD 修前版 134 紅/133 綠[綠者為對照案與行為保持案];2026-12-11 樣式類選項值之格式限制後為 411 passing、1 pending[`unit-styleOpt` 56];同日稍早 `opt.imgFdLimit` 擴及全部可載入資源之參照與屬性值逸出後為 342 passing、1 pending[`unit-imgFdLimit` 168、`md2html.test` 54;R-IMGFD-01、R-ATTR-01];同日稍早 `unit-imgFdLimit` 114 條時為 282 passing、1 pending;2026-11-14 jsdom 30.1.3 → 31.0.0 升版與 R-JSDOM-01 新增 27 條後為 168 passing、1 pending,升版前後既有 141 條皆綠[修前 jsdom 30.1.3 與升版後 31.0.0 配未調適 src 各為 141 passing、1 pending、0 failing];2026-11-09 之 R-KATEX-01 新增 3 條後為 141 passing、1 pending[見 state.md];同日稍早為 138 passing、1 pending,其中 `md2html.test.mjs` 48 條[13+35];2026-10-31 為 103 passing、1 pending,其中 `unit-imgPath` 45 條、其餘各檔合計 58 條[13+4+17+1+23];2026-10-29 為 76 passing、1 pending[`unit-imgPath` 之 `"` 路徑,Windows 無法建檔],加 `unit-imgPath` 21 條;2026-10-25 為 58 passing;2026-10-11 為 41,加 `unit-genNumRefs` 17 條).`test/report.md` 第 140 行標題含正文 `{n}`,`test/WMd2html.test.mjs` 轉換時會多印一行警告(屬實:該 `{n}` 對不上任何圖表名),不影響逐字比對.
 - 基準檔重產:`test/reportTrue.html` 僅在依賴升版造成之預期差異時重產;先列預期差異,以腳本逐行驗證差異僅限預期項目,經使用者授權才覆蓋.2026-10-07 重產,差異 3 行(KaTeX CSS 版本、base/strut/sizing 改名).2026-11-09 重產(主控授權,Gitea #112、#113):分兩階段驗證——① report.md 不動、僅 styleDef 增列行內 code 規則(R-CODEFONT-01),輸出差異為單一處純新增 36 行(0 刪除);② report.md 新增 4.1.3、4.1.4 兩節範例後,與修前之總差異為兩處純新增(styleDef 36 行、新增兩節 65 行,0 刪除),其餘 459 行逐字不變.重產指令:以 `test/WMd2html.test.mjs` 相同選項(`imgWidthMax:'500px'`)對 `test/report.md` 呼叫 `WMd2html` 寫至暫存路徑,與現行 `reportTrue.html` 以 `git diff --no-index -U0` 比對,確認僅新增後覆蓋.
 
 ## 已知限制
@@ -89,6 +98,7 @@
 
 | 日期 | 變更 | 影響 |
 |---|---|---|
+| 2026-12-30 | 修正輪 mh1990(晚於 1.1.96):①新增 `WMd2html.getImgRefs`(R-IMGREF-01 ⑥);②原始 `<img>` 等標籤之引號只在等號後之第一個字元才起值(R-SCAN-01);③含標籤字樣之圖片網址於清洗時保留(R-IMGKEEP-01);④marked 18.4.2 → 18.4.4(R-MARKED-01) | 逐項之改前、改後與使用端須改者見 README〈Breaking changes after 1.1.96〉;②使過去未登記之圖片改為解析與內嵌,其檔不存在者改為 reject.未碰到者輸出逐字不變(新舊對拍見 `sgud/state/state.md`) |
 | 2026-12-29 | 修正輪 mh1837(外審發現,晚於 1.1.94):①圖片引用內之 `{title}` 先取代才解析路徑(R-IMGREF-01 ①);②儲存格 `style` 依 CSS 語法拆為各宣告(R-TABLE-01(3)、R-TABLE-02);③尺寸字串之數值部分須有限(R-STYLEOPT-01);④內部佔位符每次轉換隨機產生,未成為 `src` 者還原(R-IMGREF-01 ③④);⑤掃描與表格處理改為線性時間(R-SCAN-01) | 逐項之改前、改後與使用端須改者見 README〈Breaking changes after 1.1.94〉;①檔名本身含 `{title}` 字面之圖檔無法再引用.未碰到者輸出逐字不變(與修前對拍:函數 160 萬組、表格 7,300、儲存格樣式 9,500、整份轉換 276 次,0 差異) |
 | 2026-12-28 | 修正輪 md1740(外審發現,晚於 1.1.93):①`WMd2html` 之 reject 一律為 `Error`(R-REJECT-01);②`imgFdLimit` 以全部取代後之最終內容檢查,先於警告(R-IMGFD-01 ⑤);③`WMd2html` 之 `opt` 於入口快照(R-OPTREAD-01);④`fpIn` 與圖片檔跟進符號連結(R-FILELINK-01);⑤`funProcFpOut` 之回傳值一律 await(R-FPOUT-01);⑥`imgWidthMax` 之數字字串須有限(R-STYLEOPT-01);⑦儲存格內 code 繼承實際生效之宣告,寫入之值不帶 `!important`(R-TABLE-01(3)、R-TABLE-02);⑧`data-merge-v` 超出欄數之索引略過(R-TABLE-01(9)) | 逐項之改前、改後與使用端須改者見 README〈Breaking changes after 1.1.93〉;①為介面變更:以字串比對 reject 值者改讀 `err.message`,自有下游(w-md2docx 經 `getErrorMessage` 取訊息,w-web-api 只用 `md2html`)不受影響.未碰到者輸出逐字不變(新舊對拍 5,395 筆 0 差異) |
 | 2026-12-14 | 修正輪(主控排程第 1035、1090 f、374、1146 項;使用端回報):①`md2html`、`WMd2html` 皆去除輸入開頭之一個 U+FEFF(R-BOM-01);②`fontSizeScale` 須使最大基數之積為有限數,否則視為無效取預設 1(R-FONTSCALE-01);③`WMd2html` 之 `fpOut` 於轉換之前以 `chkPath(file:true)` 檢查,無效者字串 reject(R-FPOUT-01);④`imgFdLimit` 改以 `rd.strictPath` 讀,含 NUL 者拒收、純空白訊息改為 `must be a non-blank string`(R-IMGFD-01);⑤未標記之表格內 `<code>` 繼承所在 th/td 之 inline `font-size`(R-TABLE-02);⑥README `data-merge-v` 措辭;⑦`fpIn` 不存在之訊息由 `fpIn[<路徑>] does not exist` 改為固定之 `fpIn does not exist`(R-FPOUT-01 末條;主控複審時改) | **輸出變更**:①帶 BOM 之輸入首行標題由 `<p> # …</p>` 變為 `<h1>`;②`fontSizeScale` 大於約 8.98e306 者過去預設字級為 `Infinitypt`,現取倍率 1;⑤手寫 `style` 設 `font-size` 之 th/td 內之 `<code>`(含 `pre code`)改帶該字級,無此寫法之表輸出不變;**行為變更**:③`fpOut` 為 `undefined`/`null`/非字串/空字串/含 NUL/以分隔字元結尾/最末段為 `.` 或 `..`/根者過去於轉換後才失敗(或寫出無結尾分隔字元之檔),現於轉換之前字串 reject(`fpOut` 空而由 `funProcFpOut` 回傳實際路徑者過去可行,現被拒;自有下游 w-md2docx 恆傳非空絕對路徑);④含 NUL 之 `imgFdLimit` 過去通過檢查,現固定訊息 reject,純空白者之訊息改為 `must be a non-blank string`;未涉上列之輸入與輸出逐位相同(`test/WMd2html.test.mjs` 對 `reportTrue.html` 比對通過;與修前對拍 41 案 24 同、17 為上述預期差異、0 非預期) |

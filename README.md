@@ -13,6 +13,7 @@ A tool for Markdown to Html.
 
 ## 何時用 / 不適用
 - 適用:把 Markdown 檔轉成帶樣式之 html 檔(`WMd2html`,Node),含數學式(KaTeX)、程式碼上色與註腳(公式與上色之樣式表由 CDN 載入,開啟 html 時需連網)
+- 適用:轉檔前列出 md 實際引用之圖片(`WMd2html.getImgRefs`,Node)
 - 適用:報告類文件之圖表自動編號與交叉引用、表格樣式與合併儲存格(見〈Figure and Table Numbering〉〈Table Markup〉)
 - 適用:瀏覽器或 Node 端把 Markdown 字串轉為經清洗之 html 字串(`md2html`)
 - 不適用:產出 docx 請用 w-md2docx;已有 html 要轉 docx 請用 w-html2docx
@@ -24,6 +25,7 @@ A tool for Markdown to Html.
 | 名稱 | 參數 | 說明 |
 | --- | --- | --- |
 | WMd2html | fpIn, fpOut, [opt], [opt.linkBlank], [opt.tableHorizontalAlignmentCenter], [opt.tableBorderColor], [opt.fontFamilies], [opt.fontSizeUnit], [opt.fontSizeScale], [opt.fontSizeDef], [opt.fontSizeH1], [opt.fontSizeH2], [opt.fontSizeH3], [opt.fontSizeH4], [opt.fontSizeH5], [opt.fontSizeH6], [opt.fontSizeP], [opt.fontSizeTab], [opt.fontSizeCode], [opt.textAlignH1], [opt.textAlignH2], [opt.textAlignH3], [opt.textAlignH4], [opt.textAlignH5], [opt.textAlignH6], [opt.imgWidthMax], [opt.debug], [opt.funLog], [opt.htmlTemp], [opt.imgConvertToBase64], [opt.imgFdLimit], [opt.funProcFpOut] | Markdown檔轉Html檔 |
+| getImgRefs | md, [opt], [opt.fdIn], [opt.title], [opt.debug], [opt.funLog] | 列出Markdown內容實際引用之圖片 |
 | md2html | md, [opt], [opt.linkBlank], [opt.tableHorizontalAlignmentCenter], [opt.tableBorderColor], [opt.fontFamilies], [opt.fontSizeUnit], [opt.fontSizeScale], [opt.fontSizeDef], [opt.fontSizeH1], [opt.fontSizeH2], [opt.fontSizeH3], [opt.fontSizeH4], [opt.fontSizeH5], [opt.fontSizeH6], [opt.fontSizeP], [opt.fontSizeTab], [opt.fontSizeCode], [opt.textAlignH1], [opt.textAlignH2], [opt.textAlignH3], [opt.textAlignH4], [opt.textAlignH5], [opt.textAlignH6], [opt.imgWidthMax], [opt.debug], [opt.funLog], [opt.funWalkTokens], [opt.mergeStyle] | Markdown轉Html |
 
 <!-- wpt:api:end -->
@@ -33,6 +35,32 @@ To view some examples for more understanding, visit examples:
 > **convertCoordinate:** [ex-md2html.html](https://yuda-lyu.github.io/w-md2html/examples/ex-md2html.html) [[source code](https://github.com/yuda-lyu/w-md2html/blob/master/docs/examples/ex-md2html.html)]
 
 ## Upgrade Notes
+
+### Breaking changes after 1.1.96: raw HTML tags with a quote in an unquoted value, `data:` SVG images, marked 18.4.4, new function `getImgRefs`
+
+Documents without the cases below give the same output, byte for byte.
+
+1. **New function `WMd2html.getImgRefs(md, opt)`**: lists the images that a Markdown text uses, without reading any file. It finds the same images as the conversion does. See 用法. What to do: nothing.
+2. **In a raw HTML tag, a quote starts a value only directly after `=`** (`WMd2html`), as in an HTML parser. Inside an unquoted value or a name, a quote or an apostrophe is an ordinary character.
+   - Before: in `<div><img alt=it's src=a.png></div>`, the apostrophe was read as the start of a quoted value. The image kept its path as written and was not embedded, and a figure name on the same line did not match its `{name}`.
+   - Now: the image is resolved and embedded like any other image. If its file does not exist, the conversion is rejected with the list of missing files. The same is true for a tag with a missing quote: `<img src="a.png <img src="b.png">` asks for the file `a.png <img src=`, which is what a browser does. Before, the output had a broken image.
+   - What to do: nothing. If a missing file has a name like the one above, add the missing quote in the Markdown.
+3. **An SVG image written as text in a `data:` URL is kept** (`WMd2html`, `md2html`).
+   - Before: when the SVG had `</title`, `</style`, `</script` or a comment, the sanitizer removed the `src`. The output had an empty `<img>` and no message.
+   - Now: the SVG is written in base64 with the same bytes, and the image is shown. A `{title}` inside such an SVG stays as written. In any other URL that lost its `src` for the same reason, `<` and `>` are written as `%3C` and `%3E`. An image that was already kept does not change, and a URL that is not allowed, such as `javascript:`, is still removed. A browser does not run scripts of an SVG in `<img>`.
+   - What to do: nothing.
+4. **marked 18.4.2 → 18.4.4** (`WMd2html`, `md2html`). These forms are now read as in CommonMark and GFM:
+   - Table right under a line of a list item or a quote, not indented and without a blank line: `- item`, `| a | b |`, `|---|---|`. Before: a table inside the item. Now: plain text of the item. What to do: add a blank line before the table, or indent the table to the text of the item.
+   - Tab in the delimiter row of a table: `|` tab `---` tab `|`. Before: a paragraph. Now: a table.
+   - Parentheses in a bare URL. Before: `https://example.com/a(b` was linked up to `/a`, and `https://example.com/?q=(a:(b))` lost its last `)`. Now: both are linked in full. A last `)` without a partner stays outside: `https://example.com/a)b(c)` is linked up to `(c`.
+   - Emphasis. Before: `*a**b** c*` showed its outer asterisks. Now: it is emphasis with strong text inside. Before: `_` right after a combining accent or a zero-width character opened emphasis. Now: it is plain text.
+   - `_` right before `*` or `**`, with punctuation right after: `x_*(a)*`. Before: `(a)` was emphasis. Now: the asterisks are plain text. This is not CommonMark. It is a defect of marked 18.4.4 that shows when marked has inline extensions, as it has here for formulas and footnotes. What to do: escape the underscore, `x\_*(a)*`.
+   - Strikethrough right after `*` or `_`, with punctuation inside: `*~~"a"~~`. Before: plain text. Now: `"a"` is struck through.
+   - List item in a quote that ends with a space, then a line without `>`: `> - a `, `b`. Before: `b` was a separate paragraph. Now: `b` belongs to the item.
+   - Checkbox with a tab, a no-break space or a full-width space: `- [　] a`. Before: the brackets were shown. Now: an unchecked box.
+   - Reference label with a dotless `ı`: `[kır]` no longer matches `[kir]`.
+   - A line of only `|---|` followed by `---` or `===`. Before: text. Now: a heading.
+   - Tabs in fenced code inside a list item: no change. marked 18.4.4 keeps such tabs only when it has no block extensions. Here a tab at the start of a line is still turned into spaces, before and now. What to do: indent such code with spaces.
 
 ### Behavior change after 1.1.95：公式含中文時不再輸出警告
 
@@ -283,6 +311,39 @@ test()
 ```js
 await WMd2html(path.join(fdJob, 'in.md'), path.join(fdJob, 'out.html'), { imgFdLimit: fdJob })
 ```
+
+列出 md 實際引用之圖片(例如送往遠端轉檔前,決定要夾帶哪些圖檔).判讀與 `WMd2html` 轉檔時相同:程式碼、註解、數學式、未被引用之註腳內之同形文字不算;不讀圖檔、不連網,圖檔不存在者照列:
+
+```js
+import WMd2html from 'w-md2html'
+
+async function test() {
+
+    let md = [
+        '![甲](pics/a.png)',
+        '',
+        '<img src="{title}.png"> ![乙](https://example.com/b.png)',
+        '',
+        '`![丙](c.png)`',
+    ].join('\n')
+
+    //fdIn 為 md 檔所在資料夾, title 為來源檔名(不含副檔名)
+    let r = await WMd2html.getImgRefs(md, { fdIn: '/docs', title: 'report' })
+    console.log(r)
+    // => [
+    //   { ref: 'pics/a.png', path: '/docs/pics/a.png' },
+    //   { ref: '{title}.png', path: '/docs/report.png' },
+    //   { ref: 'https://example.com/b.png', path: '' }
+    // ]
+
+}
+test()
+    .catch((err) => {
+        console.log('catch', err)
+    })
+```
+
+`ref` 為 md 內所寫之引用,同一引用只列一次;`path` 為本機圖之絕對路徑(Windows 為反斜線形式),網址、`data:` 等非本機圖為空字串.`opt.imgFdLimit` 之限制不在本函數,由使用端自行判斷 `path`.
 
 把 Markdown 字串轉為 html 字串(`mergeStyle` 預設 `false`,不含套件樣式):
 

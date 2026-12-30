@@ -37,3 +37,11 @@
 | 2026-12-28 | 自有套件 | w-image-proc | #31 `proc` 以 `fsIsFile(fpInp)`(lstat)判定輸入檔,指向檔案之符號連結被視為不存在(`fpInp[…] does not exist`,且訊息回顯路徑).建議改 `fsIsFile(fpInp, { followLink: true })`,並查同套件其餘入口;本套件目前先以 `fs.realpathSync` 取實體路徑再交給它,該套件改後可移除 | w-image-proc 1.0.94 `src/proc.mjs` 之 check 段;本套件 `src/WMd2html.mjs` 之 `fillImgs`(R-FILELINK-01) |
 | 2026-12-29 | 自有套件 | w-image-proc | #32 處置(承接 #31):w-image-proc 1.0.95 已改 `fsIsFile(fpInp, { followLink: true })`.本套件 `fillImgs` 內以 `fs.realpathSync` 取實體路徑之一段可移除(本輪範圍外,未動;`package.json` 之下限已為 `^1.0.95`) | w-image-proc 1.0.95 `src/proc.mjs`;本套件 `src/WMd2html.mjs` 之 `fillImgs` |
 | 2026-12-29 | 全域技能 | role-coder-for-test(`references/hostile-input-options-identity.md`) | #33 建議補一條「以正規表示式處理外部輸入者」:①由小而大倍增量測,前一級逾 5 秒即停,看倍率判定(約 4 倍為平方、8 倍為三次方,另有輸入只多十餘個單位即慢千倍之指數成長);②修一處前先盤點全部帶量詞之樣式;③改寫為掃描函數者,以原樣式為基準、只含語法字元之隨機短字串對拍,並先植入差異與印出命中率;④耗時測試之門檻取修前修後差數十倍以上者之固定秒數,差距小者改與同一輸入之對照組相比 | R-SCAN-01;`test/unit-htmlScan.test.mjs`、`test/unit-scale.test.mjs` |
+| 2026-12-30 | 自有套件 | wsemi | #34 `npm audit --omit=dev` 對本套件回報 5 項高風險,皆經 wsemi 帶入之 `html-to-text` → `htmlparser2` → `domutils`(巢狀極深或極寬之文件使 `removeSubsets`、`find` 耗用大量 CPU).本套件以 `html2str` 取圖表名,只在含「圖n」「表n」之單行上呼叫.建議 wsemi 評估升版或改以自有掃描取純文字 | `npm audit --omit=dev` 之輸出;`src/_cvMd.mjs` 之 `getItemName` |
+| 2026-12-30 | 自有套件 | wsemi | #35 瀏覽器端套件只匯入 `u8arr2b64` 一個函數,打包後即多約 51 KB(其 `_getMsg` 等診斷用之模組鏈一併帶入).建議編碼類小函數之錯誤路徑不匯入診斷鏈,或另供不帶檢查之版本 | 本套件以同一份原始碼只換編碼函數,`md2html.umd.js` 相差 51 KB |
+| 2026-12-30 | 全域技能 | update-pks(或 role-coder-for-validate) | #36 升 marked 等可掛擴充之解析器時,兩版對拍須在「本套件實際註冊之擴充」下進行:單獨比兩版 marked 會得到與實際不同之差異清單(本次 2 項修正不生效,1 項差異只在有擴充時出現).查明成因可註冊一個永不命中之擴充 | 規則帳本 R-MARKED-01 |
+| 2026-12-30 | 全域設定 | 主控之測試鎖說明 | #37 建議於「測試鎖」說明寫明:測試類之放行條件含整機 CPU 低於門檻,agent 自己之對拍、探測若同時多路執行,會使自己與他套件之測試都排不到;對拍應與排鎖錯開或限 1～2 路 | 本輪 4 路對拍期間 CPU 達 100%,已排入之測試約 10 分鐘未放行 |
+| 2026-12-30 | 處置 | #34 | 已在 wsemi 之待辦(`domutils` 之公告經 `html2str` 帶入),由該套件評估;本套件不處理 | — |
+| 2026-12-30 | 處置 | #35 | 轉 wsemi 評估(編碼類小函數於瀏覽器端之打包大小) | — |
+| 2026-12-30 | 處置 | #36 | 採用:寫入全域技能 role-coder-for-validate 之〈對拍工具〉 | — |
+| 2026-12-30 | 處置 | #37 | 採用:寫入主控之派工共通規則 | — |

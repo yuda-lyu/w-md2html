@@ -213,6 +213,20 @@ describe('unit-genNumRefs 圖表名取法與未解析引用警告', function() {
         assert.strict.deepEqual(refsOf(ws), [], '引用皆解析時不警告')
     })
 
+    it('非圖題行之其餘文字不成為圖表名(含半形n者亦同), 內文之undefined字樣不受影響', async function() {
+        let md = [
+            '見{an}、{甲}。內文undefined原樣。',
+            '',
+            '<img alt="圖n" src="pics/a.png" /><span>an</span>',
+            '',
+            figOne('甲'),
+            '',
+        ].join('\n')
+        let { h, ws } = await conv('altonly-n', md)
+        assert.strict.ok(h.includes('見{an}、圖2。內文undefined原樣。'), pOf(h))
+        assert.strict.deepEqual(refsOf(ws), ['{an}'])
+    })
+
     it('引用不存在之圖名: 轉換完成(回傳ok、仍輸出html)並警告, 只列出對不上之字串(重複引用只列一次, 已解析者不列)(建議檔§2-3)', async function() {
         let md = [
             '正常引用{單行圖}，不存在之引用{不存在之圖}，再引用一次{不存在之圖}，表亦然{不存在之表}。',

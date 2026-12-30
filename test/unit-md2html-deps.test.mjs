@@ -173,6 +173,31 @@ describe('md2html 依賴契約(升版回歸)', function() {
         assert.strict.equal(out.includes('src="x.png"'), false)
     })
 
+    //規格: README〈Breaking changes after 1.1.96〉第4項, 依賴 marked 對 CommonMark 與 GFM 之解讀
+    for (let [name, md, has, no] of [
+        ['表格: 分隔列可含定位字元', '| a | b |\n|\t---\t|\t---\t|\n| 1 | 2 |', ['<table', '>1</td>'], []],
+        ['表格: 清單項之後未縮排且無空白行者為該項之文字', '- 項目\n| x | y |\n|---|---|\n| 1 | 2 |', ['<li>項目'], ['<table']],
+        ['表格: 清單項之後有空白行者為表格', '- 甲\n\n| x | y |\n|---|---|\n| 1 | 2 |', ['<table'], []],
+        ['表格: 縮排至清單項之文字者, 為該項內之表格', '- 甲\n  | x | y |\n  |---|---|\n  | 1 | 2 |', ['<table'], []],
+        ['網址: 未成對之左括號與成對之括號皆屬網址', 'https://example.com/a(b 與 https://example.com/?q=(a:(b))', ['href="https://example.com/a(b"', 'href="https://example.com/?q=(a:(b))"'], []],
+        ['網址: 外圍之右括號不屬網址', '(https://example.com/a(b))', ['href="https://example.com/a(b)"'], ['href="https://example.com/a(b))"']],
+        ['強調: 其內為粗體者', '*a**b** c*', ['<em>a<strong>b</strong> c</em>'], []],
+        ['強調: 底線緊接於文字之後者不是強調', 'a_b_ c', ['a_b_ c'], ['<em>']],
+        ['強調: 底線前有跳脫者, 其後之星號仍為強調', 'x\\_*(a)*', ['x_<em>(a)</em>'], []],
+        ['刪除線: 緊接於強調符號之後而以標點起首者', '*~~"a"~~', ['*<del>"a"</del>'], ['~~']],
+        ['清單: 項內程式碼之空白縮排保留', '1. a\n\n   ```\n     x\n   ```', ['>  x\n</code>'], []],
+    ]) {
+        it(`marked: ${name}`, async function() {
+            let out = await conv(md)
+            for (let v of has) {
+                assert.strict.equal(out.includes(v), true, out)
+            }
+            for (let v of no) {
+                assert.strict.equal(out.includes(v), false, out)
+            }
+        })
+    }
+
     //規格: 輸出經 DOMPurify sanitize(md2html.mjs); 下游 w-web-api 之 v-html 依此保證「會剝 onerror / javascript: / <script>」
     it('DOMPurify: 移除 on* 事件屬性', async function() {
         let out = await conv('<img src="x" onerror="alert(1)">')

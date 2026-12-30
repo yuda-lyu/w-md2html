@@ -761,17 +761,24 @@ describe('unit-imgFdLimit 限定圖片來源資料夾(opt.imgFdLimit)', function
 
         it('落在屬性值內之圖片引用: 以輸出之文字判定', async function() {
             let c = mk('attr-ref')
-            let mkMd = (ref) => `<div>\n<img x' srcset='#a <img src="a, ${ref}">' >\n</div>`
-            assert.strict.equal((await runAs(c, 'in', mkMd('#x'), { imgFdLimit: c.job })).msg, null)
-            assert.strict.deepEqual(await runAs(c, 'in', mkMd('//probe.invalid/x.png'), { imgFdLimit: c.job }), { msg: msgNo(1), html: null })
 
-            //不載入資源之屬性: 各引用依所寫之文字留在輸出
-            let refs = ['//probe.invalid/x.png', '//probe.invalid/y.png']
-            let md = `<div>\n${refs.map((ref) => `<img x' title='#a <img src="${ref}">' >`).join('\n')}\n</div>`
-            for (let opt of [{}, { imgFdLimit: c.job }]) {
-                let { msg, html } = await runAs(c, 'in', md, opt)
-                assert.strict.equal(msg, null)
-                assert.strict.deepEqual(html.match(/title="[^"]*"/g), refs.map((ref) => `title="#a &lt;img src=&quot;${ref}&quot;&gt;"`))
+            //屬性值為pre加<img>字樣加post: 前者同一html區塊, 不登記為圖片; 後者跨越空白行, 其內之<img>自成html區塊而先登記為圖片, 合併後始落在屬性值內
+            for (let [pre, post] of [['#a ', ''], ['#a\n\n', '\n\n<p>']]) {
+                let mkMd = (attr, src) => `<div>\n<img x' ${attr}='${pre}<img src="${src}">${post}' >\n</div>`
+                assert.strict.equal((await runAs(c, 'in', mkMd('srcset', 'a, #x'), { imgFdLimit: c.job })).msg, null)
+                for (let ref of ['//probe.invalid/x.png', '../outside/secret.png']) {
+                    assert.strict.deepEqual(await runAs(c, 'in', mkMd('srcset', `a, ${ref}`), { imgFdLimit: c.job }), { msg: msgNo(1), html: null })
+                }
+
+                //不載入資源之屬性: 各引用依所寫之文字留在輸出
+                let refs = ['//probe.invalid/x.png', '../outside/secret.png', '//probe.invalid/y.png']
+                let md = refs.map((ref) => mkMd('title', ref)).join('\n\n')
+                for (let opt of [{}, { imgFdLimit: c.job }]) {
+                    let { msg, html } = await runAs(c, 'in', md, opt)
+                    assert.strict.equal(msg, null)
+                    let titles = [...new JSDOM(html).window.document.querySelectorAll('img')].map((el) => el.getAttribute('title').replace(/\n/g, ''))
+                    assert.strict.deepEqual(titles, refs.map((ref) => `${pre}<img src="${ref}">${post}`.replace(/\n/g, '')))
+                }
             }
         })
 

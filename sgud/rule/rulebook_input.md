@@ -6,7 +6,7 @@
 
 - 規則:md2html 之輸出以 innerHTML(如 Vue 之 `v-html`)置入頁面一區塊後,不得改變區塊以外之樣式或執行程式;清洗一律經 `src/md2html.mjs` 之 `dp.sanitize(h, { FORBID_TAGS: ['style'] })`,瀏覽器與 Node 共用此一處(WMd2html 經 md2html).
 - 單一擁有者:`src/md2html.mjs` 之 sanitize 一行;套件自身樣式(styleDef)於 mergeStyle 為 true 時在清洗之後加入,不受此規則影響.
-- 盤點指令:`git grep --untracked -n "sanitize(\|FORBID_TAGS" -- src`,應只有一處 sanitize 且帶 `FORBID_TAGS: ['style']`.
+- 盤點指令:`git grep --untracked -n "sanitize(\|FORBID_TAGS" -- src`,應只有一處 sanitize 且帶 `FORBID_TAGS: ['style']`(另有註解列).該次清洗期間另掛 `uponSanitizeAttribute`,只改寫 `<img>` 之 `src` 之寫法,不改允許清單(R-IMGKEEP-01).
 - 站點全集與判準(2026-10-11 實測):
 
 | 途徑 | 判準 |
@@ -33,7 +33,7 @@
 - why⑨:jsdom 以 `WeakRef` 存取其物件,被讀取過之 `WeakRef` 依規範於同一工作(含其全部微任務)結束前不得回收.本套件之轉換除此之外只有微任務,使用端以迴圈連續 `await` 時全部轉換同屬一個工作,先前之 DOM 皆無從回收:堆積上限 350 MB 時不到 400 份小型 md 即因記憶體不足而行程中止,改後 400 份之堆積維持約 100 MB.另試只補 `window.close()` 者照樣中止.
 - why①:jsdom 31 之 CSS 引擎重寫,對 `el.style` 賦值後整串 style 之序列化結果與 30.x 不同:`page-break-*` 被改寫為 `break-*`(Word 匯入只認 `page-break-*`)、`-webkit-` 前綴被移除、字型名引號被拿掉、簡寫重排與值正規化;30.x 則靜默丟棄大寫屬性名、`mso-*`、`filter`、不合法宣告(31 同樣丟 `mso-*`、`filter`).改以字串附加後,輸出與 jsdom 版本、瀏覽器引擎皆無關(同一份 src 於 jsdom 30.1.3、31.0.0 之輸出逐字相同;HeadlessChrome 156 與 Node 端相同).
 - 單一擁有者:`src/md2html.mjs` 之 `setInlineTable`(含其呼叫處);`src/WMd2html.mjs` 之 `getUnresolvedRefs`、`chkImgFdLimit`(R-IMGFD-01).
-- 盤點指令:①`git grep -n -E "\.style(\.[A-Za-z]+)* *=[^=]" -- src`,判準:`.style` 賦值 0 處(`.style` 只出現在 `setInlineTable` 之讀取 `.style.display`、`.style.getPropertyPriority`,及說明註解);②`git grep -n -E "getComputedStyle|runScripts|resources *:|readyState|createCanvas|getContext|fromURL|fromFile|\.serialize\(" -- src`,判準:0 命中;③`git grep -n "new JSDOM" -- src`,判準:恰 3 處(`md2html.mjs` `new JSDOM('')`、`WMd2html.mjs` `new JSDOM(html)`〔`getUnresolvedRefs`〕與 `new JSDOM(mdh)`〔`chkImgFdLimit`〕),皆無第二個引數(預設選項).
+- 盤點指令:①`git grep -n -E "\.style(\.[A-Za-z]+)* *=[^=]" -- src`,判準:`.style` 賦值 0 處(`.style` 只出現在 `setInlineTable` 之讀取 `.style.display`、`.style.getPropertyPriority`,及說明註解);②`git grep -n -E "getComputedStyle|runScripts|resources *:|readyState|createCanvas|getContext|fromURL|fromFile|\.serialize\(" -- src`,判準:0 命中;③`git grep --untracked -n "new JSDOM" -- src`,判準:恰 3 處(`md2html.mjs` `new JSDOM('')`、`WMd2html.mjs` `new JSDOM(html)`〔`getUnresolvedRefs`〕與 `new JSDOM(mdh)`〔`chkImgFdLimit`〕),皆無第二個引數(預設選項).
 - 站點全集與判準(2026-11-14,jsdom 31.0.0):
 
 | 站點 | 依賴之 jsdom 行為 | 31 破壞性變更之影響 | 判準 |
@@ -57,6 +57,7 @@
 - **入口快照**(2026-12-28,md1740;dspec V11):`WMd2html` 於第一個 `await` 之前以 `getOptReader(…, { keys: keysOpt })` 依序讀畢全部鍵(`imgFdLimit` 最先,`debug`、`funLog` 最後),`fontFamilies` 為陣列者另取副本,其後改寫 `opt` 不影響該次轉換.`WMd2html` 新增之鍵須加入 `keysOpt`(轉給 `md2html` 者加入 `keysToMd2html`).`md2html` 之全部 `rd(` 皆在第一個 `await` 之前,不需預讀.
 - 規則(2026-12-12,主控裁示 ④):`md2html` 與 `WMd2html` 讀 `opt` 一律經 wsemi `getOptReader(tag, opt)` 之 `rd(key, 預設, 檢查, 描述, 預設描述)`(`WMd2html` 另以 `rd.strict` 讀 `imgFdLimit`,以 `rd.read(key)` 取得須透傳給 `md2html` 之 21 個樣式鍵與 `debug`、`funLog` 之原始快照);**不用 lodash `get`**(會走原型鏈:`Object.prototype.fontSizeH1 = …` 汙染、類別實例之繼承屬性皆被當成選項).`opt` 非一般物件(類別實例、陣列、函數、`Object.create(...)`、原始值)時一般鍵一律不讀(取預設);每鍵只讀一次(getter 只呼叫一次、讀取拋錯視為未給、`rd.status` 記 `unreadable`).
 - `WMd2html` 傳給 `md2html` 之 `optMd` 為**明列之鍵傳遞**(模組層 `keysToMd2html`:`tableBorderColor`、`fontFamilies`、`fontSizeUnit`、`fontSizeScale`、`fontSizeDef`、`fontSizeH1`~`H6`、`fontSizeP`、`fontSizeTab`、`fontSizeCode`、`textAlignH1`~`H6`、`imgWidthMax`、`debug`、`funLog`)加固定之 `linkBlank`、`tableHorizontalAlignmentCenter`、`funWalkTokens`、`mergeStyle: true`,**不再 `{...opt}` 展開**(展開會多讀 getter 一次、帶入非列舉屬性之差異與其他鍵).逐鍵轉給之細則(外審 #2):`rd.read(key)` 非 `undefined` 者以資料屬性轉給(自有之不可列舉屬性亦轉給,與直接呼叫 `md2html` 一致);`rd.status(key) === 'unreadable'`(getter 拋錯)者以拋錯之存取器轉給,使 `md2html` 讀取時同樣視為未給,且 `opt.debug` 之提示(reason `unreadable`,經 `funLog`)可見,不因 `WMd2html` 先讀過而漏提示.新增被 `md2html` 讀取之鍵須同時加入 `keysToMd2html`(由 `test/unit-optReader.test.mjs` 之「21 鍵逐一透傳」守住).
+- `getImgRefs`(2026-12-30):`getOptReader(…, { keys: ['fdIn', 'title', 'debug', 'funLog'] })` 於第一個 `await` 之前讀畢;`fdIn` 以 `rd.strictPath` 讀取(路徑類,給了而無效即拒),`title` 以 `rd` 讀取(給了而非字串者視為未給).
 - 站點全集與判準:
 
 | 站點 | 判準 |
@@ -109,7 +110,7 @@
 
 - 規則(2026-12-28,md1740;dspec V16):`WMd2html` 只以 reject 表達失敗,其值一律為 `Error`,說明在 `message`;無效輸入與操作失敗同此.例外:`opt.funProcFpOut` 所拋或 reject 之值由使用端產生,原樣傳出,不包裝.`md2html` 亦以 `Error` reject.
 - why:過去 `fpIn` 不存在與 `fpOut` 無效為字串,`opt`、`imgFdLimit`、缺圖、base64 超限為 `Error`,呼叫端須兩種都處理.
-- 盤點指令:`git grep --untracked -nE "Promise\.reject\(|throw " -- src`;判準:每處皆為 `new Error(…)`(`src/WMd2html.mjs` 之 `Promise.reject(` 恰 2 處,皆在入口).
+- 盤點指令:`git grep --untracked -nE "Promise\.reject\(|throw " -- src`;判準:每處皆為 `new Error(…)`(`src/WMd2html.mjs` 之 `Promise.reject(` 恰 2 處,皆在入口).`getImgRefs` 同此規則.
 - 測試:`test/unit-inputGuard.test.mjs`(各無效 `fpOut` 與 `fpIn` 皆斷言 `instanceof Error` 與訊息)、`test/unit-WMd2html-out.test.mjs`(`funProcFpOut` 之 reject 值原樣傳出).
 
 ## R-FILELINK-01 輸入檔與圖片檔跟進符號連結
@@ -132,12 +133,13 @@
 
 - 規則(2026-12-29,mh1837):對 md、html 屬性值、CSS 值與表格之掃描,輸入加倍時耗時約加倍.正規表示式不得有:①相鄰而可比對同一字元、中間各項皆可為空之量詞;②以 `$` 錨定而其前之量詞可由字串中間任一處起算者;③起首可重複出現,而找不到結尾時各自重掃至字串結尾者;④同一段文字可有多種切法之巢狀量詞.做不到者改為逐字掃描,或自右而左記下各位置之結果.表格以列與欄之索引(Map、Set)取格,不為每一欄或每一格重掃整列.
 - why:md 可為他人所給之長文,轉換期間占住事件迴圈;規則①～④之樣式於一般文件看不出差別.
+- **標籤與屬性之切法同 html 解析器**(2026-12-30,mh1990):引號只在等號後之第一個字元(其間可有空白)時才是屬性值之起點;標籤名稱、屬性名稱與未加引號之值內之 `"`、`'`、`<`、`=` 皆為其一部分;`/` 於未加引號之值內為值之一部分,於名稱之後為分隔;未閉合之標籤(無 `>`,或屬性值之引號不成對)延伸至字串結尾,其後不再有標籤.過去凡撇號與引號皆視為引號起點,`<img alt=it's src=a.png>` 於 html 區塊內不被認出.以 jsdom 為基準.
 - 改寫掃描之要求:判定結果不得改變.以改前之版本為基準,含固定案、隨機短字串(字元集只取語法字元,使命中率夠高)之對拍,且先植入一個差異確認對拍驗得出來.
 - 站點全集與判準:
 
 | 站點 | 作法 |
 |---|---|
-| `src/_htmlScan.mjs` `replaceTags`(圖表名、圖片引用) | 已套:先自右而左求得各位置所在標籤之結尾,再由左而右逐標籤處理 |
+| `src/_htmlScan.mjs` `replaceTags`(圖表名、圖片引用、列出引用) | 已套:`getTagEnds` 自右而左求得各位置於各種所在(名稱、屬性之間、等號之後、值內)時之標籤結尾,再由左而右逐標籤處理 |
 | `src/_htmlScan.mjs` `removeEmptyLinks`(圖片移除後之無文字連結) | 已套:自右而左記下各位置起可否接到連結結尾 |
 | `src/WMd2html.mjs` `isNoAccessCss` | 已套:樣式內之空白量詞各由一個必要字元隔開 |
 | `src/WMd2html.mjs` `getSrcsetUrls` | 已套:尾端逗號逐字去除 |
@@ -146,10 +148,10 @@
 | `src/md2html.mjs` `parseCols`、`mergeCellsH` | 已套:欄索引以 Set 去重與查找 |
 | `src/md2html.mjs` `getColMap`、`getNthCells`、`mergeCellsV` | 已套:每欄只記佔住最久之格,各列、各欄之格以 Map 取得 |
 | `src/md2html.mjs` 之 `/;\s*$/`(2 處)、`reImportant` | 不需改:起首為必要字元,其後之空白段互不重疊 |
-| `src/WMd2html.mjs` `findAttr` 之 `reAttr`、`getSrcsetUrls` 之 `re`、`isNoAccessCss` 之跳脫還原、`getUnresolvedRefs` 之空白折疊 | 不需改:每次比對由前一次之結尾續行,各段互不重疊 |
+| `src/_htmlScan.mjs` `findAttr` 之 `reAttr`、`src/md2html.mjs` `encImgSrc` 與 `fixImgSrc`、`src/WMd2html.mjs` `getSrcsetUrls` 之 `re`、`isNoAccessCss` 之跳脫還原、`getUnresolvedRefs` 之空白折疊 | 不需改:每次比對由前一次之結尾續行,各段互不重疊 |
 | `src/md2html.mjs` 之樣式選項格式(`reColor` 等) | 不在內:對象為呼叫端之選項值,不是輸入內容 |
-| `src/WMd2html.mjs` `cvItemNum` 逐一圖表名取代全文 | 刻意不改:耗時為圖表數與文件長度之積,數字見 `rulebook.md`〈已知限制〉 |
+| `src/_cvMd.mjs` `cvItemNum` 逐一圖表名取代全文 | 刻意不改:耗時為圖表數與文件長度之積,數字見 `rulebook.md`〈已知限制〉 |
 | marked、DOMPurify、jsdom、KaTeX、highlight.js、wsemi `html2str` | 不在內:相依套件之耗時,由該套件處理 |
 
 - 盤點指令:`git grep --untracked -nE "/.*[*+{].*/[gimsuy]*[,.;)]|new RegExp\(" -- src`(另含註解與 import 列);判準:作用於輸入內容而帶量詞者皆在上表.新增掃描時補列.
-- 測試:`test/unit-htmlScan.test.mjs`(兩函數與所等同之正規表示式逐一比對:固定案、隨機 30,000 組,皆傳入計次之字串,掃描位置不前進者立即轉紅而不懸置;長輸入於時限內完成)、`test/unit-scale.test.mjs`(經 `md2html`、`WMd2html` 之長輸入與大表格).掃描類以固定 5 秒為界(現行皆不到 1 秒),表格類與同一表格不帶標記時之耗時相比,不以絕對時間判定.指令:`npx mocha --no-parallel "test/unit-htmlScan.test.mjs" "test/unit-scale.test.mjs" --timeout 180000`.
+- 測試:`test/unit-htmlScan.test.mjs`(`replaceTags`、`removeEmptyLinks` 與測試內之對照正規表示式逐一比對:固定案、隨機 30,000 組,皆傳入計次之字串,掃描位置不前進者立即轉紅而不懸置;隨機標籤 10,000 組之標籤結尾與第一個 `src` 同 jsdom;長輸入於時限內完成)、`test/unit-scale.test.mjs`(經 `md2html`、`WMd2html` 之長輸入與大表格).掃描類以固定 5 秒為界(現行皆不到 1 秒),表格類與同一表格不帶標記時之耗時相比,不以絕對時間判定.指令:`npx mocha --no-parallel "test/unit-htmlScan.test.mjs" "test/unit-scale.test.mjs" --timeout 180000`.

@@ -167,11 +167,19 @@ describe('unit-imgPath 圖片引用之處理(路徑模式, 缺圖, base64總量�
             for (let [src, want] of [
                 ['a.png', 'a.png'],
                 ['none.png', 'none.png'],
-                ['"b&lt;{title}.png"', 'b<in.png'],
-                ['"b>.png"', 'b>.png'],
+                ['"b&lt;{title}.png"', '"b<in.png"'],
+                ['"b>.png"', '"b>.png"'],
             ]) {
+
+                //屬性名稱內之撇號不是引號, title之值依html解析器讀取, 照所寫者輸出
                 let r = await convAs('ph-attr', 'in', `<p x' title='> <img src=${src}>' >t</p>\n\n![a](a.png)`)
-                assert.strict.deepEqual(attrsOf(r.html, 'title', 'p'), [`> <img src="${want}">`, null], src)
+                assert.strict.deepEqual(attrsOf(r.html, 'title', 'p'), [`> <img src=${want}>`, null], src)
+                assert.strict.deepEqual(srcs(r.html), [path.join(r.fd, 'a.png')])
+                assert.strict.equal(r.html.includes('wmd2htmlimg'), false)
+
+                //屬性值跨越空白行: 其內之<img>自成html區塊而登記為圖片, 合併後始落在屬性值內, 還原為原引用
+                r = await convAs('ph-attr', 'in', `<div title='\n\n<img src=${src}>\n\n<p>'>t</p></div>\n\n![a](a.png)`)
+                assert.strict.deepEqual(attrsOf(r.html, 'title', 'div[title]'), [`<img src="${want.replaceAll('"', '')}"><p>`], src)
                 assert.strict.deepEqual(srcs(r.html), [path.join(r.fd, 'a.png')])
                 assert.strict.equal(r.html.includes('wmd2htmlimg'), false)
             }
