@@ -80,7 +80,7 @@
 | 巢狀表(cell 內之 table) | 邏輯欄、合併只處理外層 `tab.rows`;全域 `data-style-th/td` 與無 span 之舊定位仍含巢狀表之 th/td/tr(與過去相同,已知限制) |
 
 - 測試:宣告之拆法見 `test/unit-cellCodeFont.test.mjs`〈儲存格style依CSS語法取宣告〉(9 條);欄數多之表之耗時見 `test/unit-scale.test.mjs`.其餘(`test/md2html.test.mjs`,2026-11-09 共 35 條,依 R-TABLE-01 條號標註):逐欄樣式依邏輯欄 5 條((1)(2));行內 code 之 code 繼承與 `data-style-code` 5 條((3)(4));合併 22 條((5)~(10));另 3 條 styleDef(R-CODEFONT-01).指令:`npx mocha --no-parallel "test/md2html.test.mjs" --timeout 180000`.
-- 驗證(2026-11-09):①修前紅:新測試 35 條對 HEAD 版 `src/md2html.mjs` 之 28 紅(其餘 7 條為「不變」類之守衛:未用字級與 `data-style-code` 時 code 不加 style、表外 code 不受影響、無 span 之表維持舊定位、未指定與不相鄰不合併、已有 span 不參與、空白格與 th/td 不併、標記後無表格不拋),守衛類與其餘以變異驗證:25 種變異全殺(各變異與其被殺之測試見 `sgud/exp/experience.md` 2026-11-09);②等價(L3):無標記之表 60 份、只用既有屬性且無 rowspan/colspan 之表 120 份(含 raw html 混用 th/td、tfoot、caption)、repo 既有 md 6 份,HEAD 版與現行版輸出逐位元組相同(含 code 者僅差 `<code style>`);③轉 docx(Word 16,w-html2docx 1.0.49):建議附錄之表 A~E 與左右合併表 F 共 13 項皆符(`w:sz`、`w:vMerge`、`w:gridSpan`、`w:cantSplit`、`w:keepNext`、`w:shd`、`w:color`、`w:jc`),HEAD 版 13 項皆不符.
+- 驗證(2026-11-09):①修前紅:新測試 35 條對 HEAD 版 `src/md2html.mjs` 之 28 紅(其餘 7 條為「不變」類之守衛:未用字級與 `data-style-code` 時 code 不加 style、表外 code 不受影響、無 span 之表維持舊定位、未指定與不相鄰不合併、已有 span 不參與、空白格與 th/td 不併、標記後無表格不拋),守衛類與其餘以變異驗證:25 種變異全殺(各變異與其被殺之測試見 `sgud/exp/experience_style.md` 2026-11-09);②等價(L3):無標記之表 60 份、只用既有屬性且無 rowspan/colspan 之表 120 份(含 raw html 混用 th/td、tfoot、caption)、repo 既有 md 6 份,HEAD 版與現行版輸出逐位元組相同(含 code 者僅差 `<code style>`);③轉 docx(Word 16,w-html2docx 1.0.49):建議附錄之表 A~E 與左右合併表 F 共 13 項皆符(`w:sz`、`w:vMerge`、`w:gridSpan`、`w:cantSplit`、`w:keepNext`、`w:shd`、`w:color`、`w:jc`),HEAD 版 13 項皆不符.
 
 ## R-TABLE-02 未標記之表格:th/td 之 inline `font-size` 須由其內之 `<code>` 繼承
 

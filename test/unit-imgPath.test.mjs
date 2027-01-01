@@ -322,10 +322,11 @@ describe('unit-imgPath 圖片引用之處理(路徑模式, 缺圖, base64總量�
             })
             let fp = path.join(r.fd, ...rel.split('/'))
             assert.strict.deepEqual(srcs(r.html), [fp, fp])
-            assert.strict.equal(r.html.includes('&amp;'), true) //原始碼中之&已逸出
+            //原始碼中之HTML特殊字元(& < > " ' `)皆以數字參照寫出
+            assert.strict.equal(r.html.includes(`特 殊#%&#x26;&#x27;${path.sep}x#y%z&#x26;w&#x27;.png"`), true)
         })
 
-        //規格§2.1: 檔名本身含實體樣式(&amp;)時, 屬性值須逸出為&amp;amp;, 使用者端解析後才是原檔名(不逸出則被解成&)
+        //規格§2.1: 檔名本身含實體樣式(&amp;)時, 屬性值內之&須逸出, 使用者端解析後才是原檔名(不逸出則被解成&)
         it('檔名含實體樣式(&amp; &lt;)之路徑: 逸出後src屬性值仍為原檔名', async function() {
             let rel = 'a&amp;b&lt;c.png'
             let r = await conv('entity', `<img src="${rel}">`, opt, (fd) => {

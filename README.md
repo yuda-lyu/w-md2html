@@ -36,6 +36,21 @@ To view some examples for more understanding, visit examples:
 
 ## Upgrade Notes
 
+### Breaking changes after 1.1.97: relative paths of `WMd2html`, return value of `opt.funLog`, escaped image paths
+
+Programs without the cases below give the same output, byte for byte.
+
+1. **A relative `fpOut` belongs to the working directory at the time of the call** (`WMd2html`).
+   - Before: the output was written to the working directory at the end of the conversion. When the program called `process.chdir` after the call, the file went to the new directory and replaced a file of the same name there.
+   - Now: the file goes to the directory of the call. The same is true for a relative path that `opt.funProcFpOut` returns. `opt.funProcFpOut` still receives `fpOut` as you wrote it.
+   - What to do: nothing, if the working directory does not change. If you change it on purpose to choose the output folder, give an absolute path.
+2. **An object with only a `then` method, returned by `opt.funLog`, is not started** (`WMd2html`). `opt.funLog` is called without waiting, and an error or a rejected Promise from it is ignored, as before.
+   - Before: `then` of any returned object was called once.
+   - Now: only a real Promise is handled. Other objects are ignored.
+   - What to do: nothing for a function or an `async` function. If you return a lazy query object, start it yourself. Do not return a Promise that sets its own `Symbol.toStringTag`: when it is rejected, Node.js reports an unhandled rejection.
+3. **Special characters in image paths are written as numeric references** (`WMd2html` with `imgConvertToBase64: false`). `&` is written as `&#x26;` (before: `&amp;`), and `'` and the backtick are now written as references too. The path that a browser or Word reads from `src` is the same.
+   - What to do: nothing. If you search the output for a path as text, decode the references first.
+
 ### Breaking changes after 1.1.96: raw HTML tags with a quote in an unquoted value, `data:` SVG images, marked 18.4.4, new function `getImgRefs`
 
 Documents without the cases below give the same output, byte for byte.

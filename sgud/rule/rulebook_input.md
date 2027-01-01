@@ -21,7 +21,7 @@
 
 ## R-ATTR-01 以字串組出之 HTML 屬性值須逸出雙引號
 
-- 規則:src 內以樣板字串組 html 屬性(`="${…}"`)而值含使用者可控內容(md 之圖片 alt、title、網址,選項值 `imgWidthMax`)者,一律先逸出 `"`(md2html 之 `escAttr`;WMd2html 寫路徑時逸出 `& " < >`).只逸出 `"` 之理由:md 內之 `&amp;` 等字元參照原由瀏覽器解碼,另逸出 `&` 會雙重逸出;屬性值內之 `<`、`>` 不會結束屬性.
+- 規則:src 內以樣板字串組 html 屬性(`="${…}"`)而值含使用者可控內容(md 之圖片 alt、title、網址,選項值 `imgWidthMax`)者,一律先逸出 `"`(md2html 之 `escAttr`;WMd2html 寫圖檔絕對路徑時以 wsemi `htmlEncode(…, { onlySymbols: true })` 將 `` & < > " ' ` `` 轉為數字參照,2027-01-01 前為自寫之四個取代;解析後之 `src` 相同).只逸出 `"` 之理由:md 內之 `&amp;` 等字元參照原由瀏覽器解碼,另逸出 `&` 會雙重逸出;屬性值內之 `<`、`>` 不會結束屬性.
 - why(2026-12-11,主控裁示併修):`a" onerror="…`、`"><img src=…>` 之類提前結束屬性,清洗雖移除可執行者,仍可插入任意元素(外部 `<img>`、連結);含引號之合法 alt/title 亦被截斷.
 - 盤點指令:`git grep --untracked -nF '="${' -- src`.判準:`md2html.mjs` image renderer 之 `src`/`alt`/`title`/`style` 皆經 `escAttr`;`md2html.mjs` styleSrcs 之 `<link href>`(套件常數)與 `WMd2html.mjs` 之佔位符、base64、已逸出之路徑不需另逸出.新增組屬性之站點須對照此判準.
 - 測試:`test/md2html.test.mjs` 〈md2html 圖片之屬性值逸出〉6 條;`test/unit-imgFdLimit.test.mjs` 〈md圖之alt, title與網址內之標籤文字為屬性值, 不成為元素〉.
@@ -102,9 +102,28 @@
 - 規則(2026-12-14,排程第 1035 項 MD4):`fpOut` 須為可寫入之檔案路徑字串,以 wsemi `chkPath(fpOut, 'fpOut', { file: true })` 判定(單一實作,與 `rd.strictPath` 共用 `_chkPathMsg`);非空字串、不含 NUL、不以 `/` 或 `\` 結尾、最末段不為 `.`／`..`、不為根(磁碟根、UNC 分享根)、不為 `\\.\` 裝置命名空間;不合者於**任何轉換之前**回傳 `Promise.reject(new Error(<說明>))`(2026-12-28 前為字串 reject,見 R-REJECT-01),訊息 `invalid fpOut: must be a non-empty string`、`…must not contain a NUL character`、`…must be a file path`,不含傳入之值(dspec V19、V20).置於 `fpIn` 存在檢查之後(兩者皆無效時先報 `fpIn`);**無條件**:有給 `funProcFpOut` 時此處仍須有效,`funProcFpOut` 回傳之路徑不另檢查(寫入時由 fs 處理).`funProcFpOut` 之回傳值一律 `await`,不以 `ispm` 先判定(2026-12-28;thenable 與自設 `Symbol.toStringTag` 之 Promise 亦取其結果);盤點 `git grep --untracked -nE "ispm\(|ispm\.mjs" -- src` 應為 0 命中(對照:同式把 `ispm` 換成 `isfun` 應有命中).
 - why:過去不檢查,無效之 `fpOut`(`undefined`、`null`、非字串、空字串、含 NUL)要等整個轉換完才於 `fs.writeFileSync` 拋出與 `fpOut` 無關之 `TypeError`／`ENOENT`,缺圖等其他錯誤且先於此現身,肇因難辨;以分隔字元結尾之路徑(`x/`)於 Windows 過去寫出無結尾分隔字元之檔(實測).
 - 行為變更(裁定維持拒收,已寫入 README):`fpOut` 給 `undefined`/`null`/空字串而由 `funProcFpOut` 回傳實際路徑者,過去可行,現被拒;下游自有套件(w-md2docx `src/cvMdTo.mjs:164`、`src/cvMdToDocx.mjs:142`)恆傳非空之絕對路徑,不受影響.
-- 盤點指令:`git grep --untracked -nE "chkPath|fpOut" -- src/WMd2html.mjs`;判準:`chkPath(fpOut` 恰 1 處,位於 `fsIsFile(fpIn)` 檢查之後、任何 `fs`／轉換呼叫之前;`fs.writeFileSync(fpOut` 之前無其他對 `fpOut` 之改寫(除 `funProcFpOut`).
+- 盤點指令:`git grep --untracked -nE "chkPath|fpOut" -- src/WMd2html.mjs`;判準:`chkPath(fpOut` 恰 1 處,位於 `fsIsFile(fpIn)` 檢查之後、任何 `fs`／轉換呼叫之前;其後 `fpOut` 不改寫(寫檔用 `fpOutAbs`,見 R-FPOUT-02).
 - 測試:`test/unit-inputGuard.test.mjs` 之 fpOut 組(無效值表含精確訊息、先於轉換〔缺圖時仍報 `fpOut`、`funProcFpOut` 不被呼叫〕、有效形態、`fpIn` 不存在與非字串之固定訊息不帶路徑).指令同上.
 - `fpIn` 之訊息(2026-12-14 主控複審時改):不存在(含非字串)一律 `Promise.reject(new Error('fpIn does not exist'))`,不回顯路徑(dspec V20、K9;與 w-md2docx 之 `'fpInMd does not exist'` 同).盤點指令:`git grep -n "does not exist" -- src`;判準:`WMd2html.mjs` 恰 1 處且為固定字串,無 `${fpIn}`.
+
+## R-FPOUT-02 使用端所給之相對路徑,以呼叫當時之工作目錄為準
+
+- 規則(2027-01-01;dspec V25):對外入口所收之檔案或資料夾路徑,於檢測之後、任何等待之前轉為絕對路徑,其後只用該值;先檢測再轉(空字串轉出者為工作目錄).交給使用端函數之路徑與訊息維持使用端所給之原字串.
+- why:轉換須數百毫秒至數秒,寫檔在最後;其間行程若切換工作目錄(同一行程之他段程式、命令列工具之下一步),相對之 `fpOut` 於寫檔當下才解析,會覆寫他處之同名檔.
+- 站點全集(會收路徑之對外入口與鍵;套件無命令列與設定檔):
+
+| 站點 | 轉換處 | 判準 |
+|---|---|---|
+| `WMd2html` 之 `fpOut` | `src/WMd2html.mjs`,`chkPath(fpOut` 之後 | 已套(2027-01-01):`fpOutAbs = fsGetAbsPath(fpOut)` |
+| `opt.funProcFpOut` 之回傳值 | 寫檔前 | 已套(2027-01-01):`fsGetAbsPath(回傳值, { cwd: cwdCall })`,`cwdCall` 為呼叫當時之工作目錄;傳入之 `fpOut` 為原字串.非字串者原樣交 `fs`(錯誤不變);純空白之字串亦原樣,仍於寫檔當下解析(已知限制,罕見) |
+| `WMd2html` 之 `fpIn` | 入口同步段 | 已套(既有,`path.resolve`):輸出之圖片路徑由它導出,須為正規化之寫法,故不改用 `fsGetAbsPath`(後者保留尾端分隔字元) |
+| `WMd2html` 之 `opt.imgFdLimit` | 入口同步段 | 已套(既有,`path.resolve`;用於所在資料夾之比對,須正規化) |
+| `getImgRefs` 之 `opt.fdIn` | 入口同步段 | 已套(既有,`path.resolve`;同上) |
+| md 內之圖片引用 | `src/_cvMd.mjs` 之 `regRef` | 不適用:以已定案之 `fdIn` 為基準 |
+| `md2html` | — | 不適用:不收路徑 |
+
+- 盤點指令:`git grep --untracked -nE "fsGetAbsPath\(|path\.resolve\(" -- src`,應為 6 處(`WMd2html.mjs` 之 `imgFdLimit`、`cwdCall`、`fpOutAbs`、`fpIn`、`funProcFpOut` 回傳值,`getImgRefs.mjs` 之 `fdIn`)加 `_cvMd.mjs` 之 1 處;新增收路徑之鍵者補入上表.
+- 測試:`test/unit-latePath.test.mjs`(以子行程在甲夾呼叫後立即切換至放有同名項目之乙夾;產物須在甲夾,乙夾逐位不變;給絕對路徑者改前改後相同).指令:`npx mocha --no-parallel "test/unit-latePath.test.mjs" --timeout 180000`.
 
 ## R-REJECT-01 `WMd2html` 之 reject 一律為 `Error`
 

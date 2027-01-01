@@ -293,28 +293,36 @@ describe('unit-WMd2html-out 標題逸出與警告輸出', function() {
             assert.strict.deepEqual(r2.unhandled, [])
         })
 
-        it('funLog回傳自設Symbol.toStringTag之rejected Promise、或then拋錯之thenable: 忽略, 無未處理之rejection(外審#5)', async function() {
-            let funFake = () => {
-                let p = Promise.reject(new Error('boom-secret'))
-                Object.defineProperty(p, Symbol.toStringTag, { value: 'NotAPromise' })
-                return p
-            }
-            //前提: 此類Promise之toString標籤已非Promise(以標籤判斷是否為Promise者認不出), 否則本案無鑑別力
-            let sample = Object.defineProperty(Promise.resolve(), Symbol.toStringTag, { value: 'NotAPromise' })
-            assert.strict.equal(Object.prototype.toString.call(sample), '[object NotAPromise]')
-            let r1 = await conv('rejfake', mdRef, { funLog: funFake })
-            assert.strict.equal(r1.ret, 'ok')
-            assert.strict.deepEqual(r1.logs, [])
-            assert.strict.deepEqual(r1.unhandled, [])
-            let funThen = () => ({
-                then() {
-                    throw new Error('boom-secret')
+        //規格: funLog於警告當下同步呼叫而不等其結果; 回傳之物件只有then而非Promise者(如資料庫之查詢建構器, 呼叫then才執行)視為一般值, 不讀取亦不呼叫其then
+        it('funLog回傳只有then之物件: 視為一般值而不啟動, 轉換照常', async function() {
+            for (let then of [() => {}, (resolve, reject) => reject(new Error('boom-secret')), () => {
+                throw new Error('boom-secret')
+            }]) {
+                let st = { call: 0, read: 0, then: 0 }
+                let funLog = () => {
+                    st.call++
+                    return Object.defineProperty({}, 'then', {
+                        get() {
+                            st.read++
+                            return (...a) => {
+                                st.then++
+                                return then(...a)
+                            }
+                        },
+                    })
                 }
-            })
-            let r2 = await conv('thenthr', mdRef, { funLog: funThen })
-            assert.strict.equal(r2.ret, 'ok')
-            assert.strict.deepEqual(r2.logs, [])
-            assert.strict.deepEqual(r2.unhandled, [])
+                let r = await conv('onlythen', mdRef, { funLog })
+                assert.strict.equal(r.ret, 'ok')
+                assert.strict.deepEqual(r.logs, [])
+                assert.strict.deepEqual(r.unhandled, [])
+                assert.strict.deepEqual(st, { call: 1, read: 0, then: 0 })
+            }
+        })
+
+        it('funLog永不完成者: 不等待, 轉換照常完成', async function() {
+            let r = await conv('never', mdRef, { funLog: () => new Promise(() => {}) })
+            assert.strict.equal(r.ret, 'ok')
+            assert.strict.deepEqual(r.logs, [])
         })
 
         it('funLog非函數: 視為未給, 輸出預設之筆數一行', async function() {
